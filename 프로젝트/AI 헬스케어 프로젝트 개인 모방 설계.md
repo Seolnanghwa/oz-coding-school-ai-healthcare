@@ -22,7 +22,8 @@ X-Ray 이미지로 폐렴 여부를 예측하는 백오피스 웹 서비스입�
 8. [환자·진료기록 API](#8-환자진료기록-api)
 9. [AI 폐렴 예측 API](#9-ai-폐렴-예측-api)
 10. [프론트 연결과 앱 실행 화면](#10-프론트-연결과-앱-실행-화면)
-11. [요구사항과 다르게 결정한 부분](#11-요구사항과-다르게-결정한-부분)
+11. [Docker](#11-docker)
+12. [요구사항과 다르게 결정한 부분](#12-요구사항과-다르게-결정한-부분)
 
 ---
 
@@ -692,7 +693,7 @@ from .ai_analysis_results import AIAnalysisResult
 
 | 대상 | 방식 | 이유 |
 |---|---|---|
-| 회원 | 삭제 표시 + 개인정보 즉시 삭제 | X-Ray를 누가 올렸는지 기록을 남기기 위해 (11장) |
+| 회원 | 삭제 표시 + 개인정보 즉시 삭제 | X-Ray를 누가 올렸는지 기록을 남기기 위해 (12장) |
 | 환자와 진료기록, X-Ray, AI 결과 | 영구 삭제 | 요구사항에 "영구 삭제"가 명시됨 (8장) |
 
 - FK 삭제 동작은 `RESTRICT`로 둡니다. 실수로 부모를 지워 자식이 함께 사라지는 일을 DB가 막고, 환자 삭제는 service가 자식부터 순서대로 지웁니다.
@@ -1931,7 +1932,262 @@ git fetch --prune                # 원격에서 지운 브랜치를 로컬 목�
 
 ---
 
-## 11. 요구사항과 다르게 결정한 부분
+## 11. Docker
+
+### Docker란
+
+팀 프로젝트를 하다 보면 내 컴퓨터에서는 문제없이 돌아가는데, 윈도우 노트북을 쓰는 팀원 컴퓨터에서는 안 돌아가는 일이 생깁니다. Docker는 실행 환경 자체를 통째로 담아서 어디서든 똑같이 실행할 수 있게 도와주는 도구입니다.
+
+### 핵심 개념
+
+| 개념 | 설명 |
+|---|---|
+| 이미지 | 컨테이너를 만들기 위한 설계도. 코드, 라이브러리, 설정이 모두 들어 있음. 한 번 만들면 내용이 바뀌지 않아서, 코드나 설정을 바꾸면 이미지도 다시 만들어야 함 |
+| 컨테이너 | 이미지를 실제로 실행한 것. 이미지 하나로 컨테이너를 여러 개 띄울 수 있음. 컨테이너를 삭제하면 안에서 생긴 데이터도 모두 삭제됨 |
+| Dockerfile | 이미지를 어떻게 만들지 적어 두는 파일. 요리 레시피 같은 개념 |
+| Docker Hub | 이미지를 올리고 내려받는 저장소. 허깅페이스와 비슷한 느낌 |
+| 포트 연결 | 컨테이너는 내 컴퓨터와 격리된 공간이라 바로 접속할 수 없음. 내 컴퓨터 포트와 컨테이너 포트를 연결해야 브라우저에서 접속 가능 |
+| 볼륨 | 컨테이너 밖에 데이터를 두는 저장 공간. 컨테이너를 지워도 DB 데이터 같은 것을 유지할 때 씀 |
+
+### Dockerfile
+
+이미지 만드는 순서를 한 줄씩 적은 파일입니다. 확장자 없이 `Dockerfile`이라고 만들면 알아서 인식합니다.
+
+```dockerfile
+# 어떤 이미지를 기반으로 시작할지
+FROM python:3.13-slim
+
+# 컨테이너 안에서 작업할 폴더 지정
+WORKDIR /app
+
+# 현재 폴더의 파일을 컨테이너 작업 폴더로 모두 복사
+COPY . .
+
+# 이미지를 만들 때 실행할 명령 (빌드할 때 한 번만 실행됨)
+RUN pip install "fastapi[standard]" sqlalchemy pymysql cryptography
+
+# 컨테이너를 켤 때 실행할 명령 (RUN과 달리 켤 때마다 실행됨)
+# 호스트를 0.0.0.0으로 해야 컨테이너 밖에서 접속 가능
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+```
+
+| 명령 | 언제 실행 | 하는 일 |
+|---|---|---|
+| `FROM` | 빌드 | 기반 이미지 선택 |
+| `WORKDIR` | 빌드 | 작업 폴더 지정 (없으면 만듦) |
+| `COPY` | 빌드 | 내 컴퓨터 파일을 이미지 안으로 복사 |
+| `RUN` | 빌드 | 패키지 설치 같은 명령을 한 번 실행 |
+| `EXPOSE` | 빌드 | 이 컨테이너가 쓰는 포트를 표시 (실제 연결은 `-p`) |
+| `CMD` | 컨테이너 켤 때마다 | 앱 실행 명령 |
+
+> `CMD`의 목록은 항목마다 쉼표로 구분합니다. `"main:app" "--host"`처럼 쉼표가 빠지면 두 글자가 하나로 붙어서 실행이 안 됩니다.
+
+### 이미지 빌드와 실행
+
+```bash
+docker build -t fastapi .
+```
+
+- 현재 폴더(`.`)에서 Dockerfile을 찾아 `fastapi`라는 태그를 단 이미지를 만듭니다.
+- `docker images`에서 REPOSITORY 열에 `fastapi`가 보이면 빌드 성공입니다.
+
+```bash
+docker run -p 8000:8000 fastapi
+```
+
+- `fastapi` 이미지를 컨테이너로 실행합니다.
+- `-p <내 컴퓨터 포트>:<컨테이너 포트>`로 포트를 연결합니다.
+- `--name 이름`을 붙이면 컨테이너 이름을 정할 수 있고, 안 붙이면 Docker가 이름을 랜덤으로 짓습니다.
+
+**컨테이너 관리 명령어**
+
+| 명령어 | 하는 일 |
+|---|---|
+| `docker images` | 만든 이미지 목록 |
+| `docker ps` | 지금 실행 중인 컨테이너만 |
+| `docker ps -a` | 멈춘 것까지 전부 |
+| `docker stop 컨테이너ID` | 실행 중인 컨테이너 멈추기 |
+| `docker rm 컨테이너ID` | 컨테이너 삭제. ID는 `docker ps -a`에서 확인. 실행 중이면 `docker stop` 먼저 |
+| `docker logs 컨테이너ID` | 컨테이너 출력(로그) 보기 |
+
+### Docker Compose
+
+컨테이너 여러 개를 한 번에 관리하는 도구입니다. `docker-compose.yml`에 적어 두고 명령어 한 줄로 켜고 끌 수 있습니다.
+
+```yaml
+services:
+  api:
+    build: .            # 현재 폴더의 Dockerfile로 이미지 만들기
+    ports:
+      - 9000:8000       # 내 컴퓨터 9000 → 컨테이너 8000
+
+  db:
+    image: mysql:8.0    # Docker Hub의 이미지를 그대로 사용
+    environment:
+      MYSQL_ROOT_PASSWORD: pw1234
+      MYSQL_DATABASE: fastapi
+```
+
+- 같은 compose 안의 컨테이너끼리는 서비스 이름만으로 접속할 수 있습니다. 위 예시에서 api는 DB 주소를 `localhost`가 아니라 `db`로 씁니다.
+
+| 명령어 | 하는 일 |
+|---|---|
+| `docker compose up -d` | 파일에 적힌 컨테이너 전부 실행 (`-d`: 백그라운드) |
+| `docker compose up -d --build` | 코드가 바뀌어 이미지를 다시 빌드해야 할 때 |
+| `docker compose ps` | compose로 띄운 컨테이너 상태 |
+| `docker compose logs -f 서비스이름` | 서비스 로그를 계속 보기 |
+| `docker compose down` | 컨테이너를 멈추고 삭제 (`-v`를 붙이면 볼륨 데이터까지 삭제) |
+
+**실행 중인 컨테이너 안에 들어가기**
+
+```bash
+docker exec -it docker-db-1 bash
+mysql -u root -p        # 안에서 MySQL 접속
+exit                    # 나오기
+```
+
+- 컨테이너 이름은 `폴더이름-서비스이름-번호`로 자동으로 붙습니다. `docker` 폴더에서 compose를 실행했다면 db 서비스는 `docker-db-1`입니다.
+
+### 프로젝트에 적용하기
+
+**`app/Dockerfile`**
+
+```dockerfile
+FROM python:3.13-slim
+
+# asyncmy 컴파일용 gcc (slim 이미지에는 없음)
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip install uv
+
+WORKDIR /app
+
+# 의존성 먼저 설치: 코드만 바뀌면 이 단계는 캐시를 씀
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev
+
+COPY . .
+
+EXPOSE 8000
+CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+```
+
+- 앱이 `app/`뿐 아니라 `worker/`(AI 모델), `static/`(프론트)도 쓰므로 빌드는 프로젝트 루트에서 합니다: `docker build -f app/Dockerfile -t ai-health .`
+- `pyproject.toml`과 `uv.lock`을 먼저 복사해 설치하면, 코드만 바꿨을 때 패키지 설치 단계를 다시 하지 않아 빌드가 빨라집니다.
+- 리눅스에서 기본으로 받는 torch는 GPU(CUDA)용이라 이미지가 매우 커집니다. CPU 전용 torch를 쓰도록 `pyproject.toml`에 설정하면 크기가 크게 줄어듭니다.
+
+**`.dockerignore` (프로젝트 루트)**
+
+빌드할 때 이미지에 넣지 않을 파일입니다. 빌드 기준 폴더가 루트라서 루트에 둡니다.
+
+```
+.env
+.env.*
+!.env.example
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+docs
+tests
+media
+*.pt
+*.pth
+Dockerfile*
+docker-compose*.yml
+```
+
+| 제외 대상 | 이유 |
+|---|---|
+| `.env` | 비밀 값이 이미지에 들어가지 않게. 실행할 때 `--env-file .env`로 전달 |
+| `.venv`, 캐시 | 내 컴퓨터용 가상환경은 컨테이너에서 쓸 수 없음 |
+| `*.pt`, `*.pth` | AI 모델 파일은 실행할 때 볼륨으로 연결 |
+| `media` | 업로드 파일은 볼륨으로 연결 |
+| `docs`, `tests`, `.git` | 실행에 필요 없음 |
+
+**컨테이너 하나로 실행**
+
+```bash
+docker run --rm -p 8000:8000 --env-file .env \
+  -v "$PWD/worker/models:/app/worker/models:ro" ai-health
+```
+
+- 모델 파일은 이미지에 없으므로 `-v`로 로컬 `worker/models`를 연결합니다. 없으면 예측 API가 503입니다.
+
+**`docker-compose.yml` (FastAPI + MySQL)**
+
+```yaml
+services:
+  fastapi:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    command: sh -c "uv run --no-dev alembic upgrade head && uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      DB_HOST: mysql          # compose 안에서는 서비스 이름으로 접속
+      DB_PORT: 3306
+    volumes:
+      - ./app:/app/app
+      - ./alembic:/app/alembic
+      - ./worker:/app/worker
+      - ./static:/app/static
+      - ./media:/app/media
+      - venv_volume:/app/.venv
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_volume:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  mysql_volume:
+  venv_volume:
+```
+
+| 설정 | 이유 |
+|---|---|
+| `command`에서 `alembic upgrade head` 먼저 | 켤 때마다 마이그레이션을 자동 적용 |
+| `environment`로 `DB_HOST`만 덮어씀 | 로컬 `.env`(`localhost`)를 그대로 쓰면서 compose 안에서는 `mysql`로 접속 |
+| 폴더별 볼륨 (`./app:/app/app`) | `./app:/app`으로 연결하면 `/app` 바로 아래에 `main.py`가 놓여 `app.main`을 못 찾음 |
+| `venv_volume:/app/.venv` | `.dockerignore`는 빌드에만 적용됨. 볼륨으로 연결한 로컬 `.venv`가 컨테이너 것을 덮어쓰지 않게 막음 |
+| `depends_on` + `service_healthy` | MySQL이 준비된 뒤에 FastAPI를 켬 |
+| `${DB_PASSWORD:?}` | `.env`에 값이 없으면 바로 에러를 내서 빈 비밀번호로 켜지는 일을 막음 |
+| `mysql_volume` | 컨테이너를 지워도 DB 데이터 유지 |
+| healthcheck의 `$$` | compose가 아니라 컨테이너 안의 환경변수를 쓰라는 뜻 |
+
+```bash
+docker compose up --build      # 처음 실행, 또는 Dockerfile·패키지가 바뀌었을 때
+docker compose ps              # 두 컨테이너 모두 healthy인지 확인
+```
+
+- 브라우저에서 `http://localhost:8000`(화면), `http://localhost:8000/docs`(Swagger)로 확인합니다.
+- `--reload`와 볼륨 연결 덕분에 코드를 고치면 컨테이너를 다시 빌드하지 않아도 바로 반영됩니다.
+
+---
+
+## 12. 요구사항과 다르게 결정한 부분
 
 | 항목 | 요구사항 | 결정 | 이유 |
 |---|---|---|---|
