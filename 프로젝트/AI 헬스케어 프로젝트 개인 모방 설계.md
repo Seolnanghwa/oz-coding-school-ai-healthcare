@@ -23,8 +23,9 @@ X-Ray 이미지로 폐렴 여부를 예측하는 백오피스 웹 서비스입�
 9. [AI 폐렴 예측 API](#9-ai-폐렴-예측-api)
 10. [프론트 연결과 앱 실행 화면](#10-프론트-연결과-앱-실행-화면)
 11. [Docker](#11-docker)
-12. [요구사항과 다르게 결정한 부분](#12-요구사항과-다르게-결정한-부분)
-13. [프로젝트 과정 총정리](#13-프로젝트-과정-총정리)
+12. [동시성 문제와 Redis](#12-동시성-문제와-redis)
+13. [요구사항과 다르게 결정한 부분](#13-요구사항과-다르게-결정한-부분)
+14. [프로젝트 과정 총정리](#14-프로젝트-과정-총정리)
 
 ---
 
@@ -694,7 +695,7 @@ from .ai_analysis_results import AIAnalysisResult
 
 | 대상 | 방식 | 이유 |
 |---|---|---|
-| 회원 | 삭제 표시 + 개인정보 즉시 삭제 | X-Ray를 누가 올렸는지 기록을 남기기 위해 (12장) |
+| 회원 | 삭제 표시 + 개인정보 즉시 삭제 | X-Ray를 누가 올렸는지 기록을 남기기 위해 (13장) |
 | 환자와 진료기록, X-Ray, AI 결과 | 영구 삭제 | 요구사항에 "영구 삭제"가 명시됨 (8장) |
 
 - FK 삭제 동작은 `RESTRICT`로 둡니다. 실수로 부모를 지워 자식이 함께 사라지는 일을 DB가 막고, 환자 삭제는 service가 자식부터 순서대로 지웁니다.
@@ -2188,7 +2189,284 @@ docker compose ps              # 두 컨테이너 모두 healthy인지 확인
 
 ---
 
-## 12. 요구사항과 다르게 결정한 부분
+## 12. 동시성 문제와 Redis
+
+### 도커 볼륨 다시 보기
+
+컨테이너를 지우면 안에서 생긴 데이터도 함께 지워집니다. 볼륨은 데이터를 컨테이너 밖에 두어서 이 문제를 막습니다. 쓰는 곳은 크게 두 가지입니다.
+
+| 용도 | 연결 | 설명 |
+|---|---|---|
+| DB 데이터 유지 | `db_data:/var/lib/mysql` | MySQL이 데이터를 쓰는 폴더를 이름 있는 볼륨에 연결. 컨테이너를 지우고 다시 띄워도 테이블과 데이터가 남음 |
+| 코드 동기화 | `.:/app` | 내 컴퓨터의 프로젝트 폴더를 컨테이너의 `/app`에 연결. 로컬에서 코드를 고치면 컨테이너 안 코드도 바로 바뀜 |
+
+```yaml
+services:
+  api:
+    build: .
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - .:/app            # 코드 동기화
+  db:
+    image: mysql:8.0
+    volumes:
+      - db_data:/var/lib/mysql   # DB 데이터 유지
+
+volumes:
+  db_data:
+```
+
+- 코드 동기화는 `--reload`와 함께 써야 효과가 있습니다. 파일이 바뀌면 서버가 알아서 다시 켜져서 이미지를 다시 빌드하지 않아도 됩니다.
+- 이 프로젝트처럼 패키지 구조가 `app/` 아래에 있으면 `./app:/app/app`처럼 폴더 단위로 연결합니다 (11장).
+
+### 동시성 문제
+
+지금까지의 예측 API는 요청을 받은 FastAPI가 직접 모델을 돌리고, 결과가 나올 때까지 기다렸다가 응답합니다. 혼자 테스트할 때는 문제가 없지만, 여러 사람이 동시에 예측을 누르면 문제가 생깁니다.
+
+햄버거 가게로 비유하면, 계산대 직원이 주문을 받자마자 직접 주방에 들어가 햄버거를 만드는 구조입니다. 손님이 몰리면 계산대가 멈춥니다. 보통은 계산대가 주문서만 주방에 넘기고, 주방은 들어온 순서대로 만들고, 손님은 번호표를 받고 기다립니다.
+
+| 문제 | 설명 |
+|---|---|
+| 무거운 추론이 API 안에서 실행 | 추론이 CPU를 오래 차지해 다른 API(로그인, 목록 조회)까지 느려짐 |
+| 중복 저장 | 같은 진료기록에 두 요청이 동시에 오면 둘 다 "저장된 결과 없음"을 보고 각자 추론해 결과가 두 번 저장됨 (확인과 저장 사이의 경쟁 상태) |
+| 동시 추론 개수 제한 없음 | 요청 수만큼 모델이 동시에 돌아 메모리가 부족해질 수 있음 |
+| 긴 HTTP 대기 | 추론이 끝날 때까지 연결을 붙잡고 있어 타임아웃이 나기 쉬움 |
+| API와 모델이 묶여 있음 | 모델을 바꾸거나 늘리려면 API 서버 전체를 다시 띄워야 함 |
+
+### 큐로 해결하기
+
+API는 일을 직접 하지 않고 큐에 넣기만 하고, 별도의 추론 워커가 큐에서 하나씩 꺼내 처리합니다.
+
+```
+FastAPI ──enqueue──▶ [Task1][Task2][Task3] ──dequeue──▶ Inference Worker
+```
+
+- 큐에 넣는 것을 enqueue, 꺼내는 것을 dequeue라고 합니다.
+- 워커 수만큼만 추론이 동시에 돌아서 메모리 사용이 일정해집니다.
+- API는 큐에 넣고 바로 다음 요청을 받을 수 있습니다.
+
+이렇게 "무슨 일이 생겼다"는 신호(이벤트)를 중심으로 서비스끼리 주고받는 방식을 이벤트 기반 아키텍처(EDA)라고 합니다.
+
+| 용어 | 이 프로젝트에서 |
+|---|---|
+| 이벤트 | "이 진료기록을 예측해 주세요"라는 요청 |
+| 프로듀서 (생산자) | 이벤트를 만들어 큐에 넣는 FastAPI |
+| 컨슈머 (소비자) | 큐에서 꺼내 처리하는 추론 워커 |
+| 브로커 | 큐를 보관하고 전달하는 Redis |
+| 작업 큐 | 처리를 기다리는 작업이 줄 서 있는 곳 |
+
+| 비교 | 동기 방식 | 이벤트 방식 |
+|---|---|---|
+| 추론 위치 | API 서버 안 | 별도 워커 |
+| API 응답 | 추론이 끝난 뒤 | 큐에 넣은 직후 |
+| 동시 추론 수 | 요청 수만큼 | 워커 수만큼 |
+| 확장 | API 서버 통째로 | 워커만 늘림 |
+| 복잡도 | 낮음 | 브로커, 워커, 상태 관리가 더 필요 |
+
+### 요청과 응답은 어떻게 짝을 맞출까
+
+큐를 쓰면 질문이 하나 생깁니다. FastAPI의 코루틴 여러 개가 각자 작업을 큐에 넣었는데, 워커가 처리한 결과를 어떤 코루틴에게 돌려줘야 하는지 어떻게 알까요?
+
+답은 작업마다 고유한 ID(`task_id`)를 붙이는 것입니다. 결과를 받는 방법은 두 가지입니다.
+
+| 방법 | 흐름 | 특징 |
+|---|---|---|
+| 202 + 폴링 | API가 `task_id`와 함께 202 Accepted를 바로 응답 → 프론트가 상태 조회 API를 주기적으로 호출 → DONE이면 결과 표시 | HTTP 연결을 오래 붙잡지 않음. 프론트 수정이 필요 |
+| Pub/Sub 대기 | API 코루틴이 `task_id` 채널을 구독한 뒤 큐에 넣음 → 워커가 끝나면 그 채널에 결과를 발행 → 코루틴이 결과를 받아 응답 | 기존 API 응답 형식(201/200)을 그대로 유지. 일정 시간 안에 결과가 없으면 504 |
+
+FastAPI의 `BackgroundTasks`도 응답 뒤에 일을 처리할 수 있지만, 같은 서버 프로세스 안에서 돌아서 추론처럼 무거운 일에는 맞지 않습니다. 서버가 꺼지면 작업도 사라집니다.
+
+### Redis란
+
+Redis는 Remote Dictionary Server의 줄임말입니다. 이름 그대로 원격에 있는 딕셔너리, 즉 키-값 저장소입니다.
+
+| 특징 | 설명 |
+|---|---|
+| 메모리 기반 | 데이터를 메모리에 두어 매우 빠름 |
+| 키-값 구조 | 파이썬 딕셔너리처럼 키로 값을 저장하고 꺼냄 |
+| 별도 서버 | 여러 프로세스(API, 워커)가 같은 Redis에 접속해 데이터를 공유 |
+| 다양한 자료구조 | 문자열, 리스트, 해시, Pub/Sub, 스트림 등 |
+
+왜 파이썬 딕셔너리나 `asyncio.Queue`가 아니라 Redis일까요? 파이썬 변수는 그 프로세스 메모리 안에만 있어서, API 서버와 워커처럼 서로 다른 프로세스(컨테이너)는 같은 큐를 볼 수 없습니다. 여러 프로세스가 함께 쓰는 메모리가 필요하고, 그 역할을 Redis가 합니다.
+
+| Redis 자료구조 | 명령 | 쓰는 곳 |
+|---|---|---|
+| 리스트 | `LPUSH` / `BRPOP` | 작업 큐. 왼쪽에 넣고 오른쪽에서 꺼내서 먼저 들어온 순서대로 처리. `BRPOP`은 큐가 비어 있으면 들어올 때까지 기다림 |
+| 해시 | `HSET` / `HGETALL` | 작업 상태 (`status`, `record_id`, 결과) 저장 |
+| 문자열 | `SET key value NX EX 300` | 중복 요청을 막는 락. 키가 없을 때만 저장(NX)하고 300초 뒤 자동 삭제(EX) |
+| Pub/Sub | `SUBSCRIBE` / `PUBLISH` | 작업이 끝났다는 알림 전달 |
+| 스트림 | `XADD` / `XREADGROUP` | 메시지 기록이 남는 큐. 재처리가 필요할 때 |
+
+### Pub/Sub
+
+Pub/Sub은 발행(Publish)과 구독(Subscribe)으로 메시지를 주고받는 방식입니다. 라디오 방송처럼 채널을 듣고 있는 쪽에만 메시지가 전달됩니다.
+
+| 동작 | 설명 |
+|---|---|
+| `SUBSCRIBE 채널` | 그 채널에 메시지가 올 때까지 기다림 |
+| `PUBLISH 채널 메시지` | 채널에 메시지를 보냄. 반환값은 메시지를 받은 구독자 수 |
+
+```bash
+# 터미널 1
+redis-cli SUBSCRIBE news
+# 터미널 2
+redis-cli PUBLISH news "hello"   # (integer) 1  ← 구독자 1명이 받음
+```
+
+- 이 프로젝트에서는 API 코루틴이 구독자, 워커가 발행자입니다.
+- 구독하기 전에 발행된 메시지는 받을 수 없습니다. 그래서 API는 큐에 넣기 전에 먼저 구독해야 결과를 놓치지 않습니다.
+- Pub/Sub 메시지는 저장되지 않습니다. 기록이 필요하면 해시나 스트림을 함께 씁니다.
+
+| 브로커 비교 | 특징 |
+|---|---|
+| Redis | 설정이 간단하고 빠름. 큐, 락, 상태 저장을 한 곳에서 처리 |
+| RabbitMQ | 메시지 전달 보장, 라우팅 기능이 풍부한 전용 메시지 브로커 |
+| Kafka | 대용량 이벤트를 기록으로 남기고 여러 소비자가 다시 읽을 수 있음 |
+| Celery, RQ, arq | 브로커 위에서 작업 큐를 쉽게 쓰게 해 주는 파이썬 라이브러리 |
+
+이 프로젝트 규모에서는 Redis 하나로 큐, 락, 상태, 알림을 모두 처리할 수 있어서 Redis를 고릅니다.
+
+### 이 프로젝트에 적용하기
+
+#### 구성 요소
+
+| 구성 요소 | 역할 |
+|---|---|
+| nginx | 요청을 받아 FastAPI로 전달, 정적 파일 제공 |
+| FastAPI | 요청 검증, 저장된 결과 확인, 작업 등록 (프로듀서) |
+| Redis | 작업 큐, 작업 상태, 락, 결과 알림 (브로커) |
+| AI 워커 | 모델을 한 번 불러 두고 큐에서 작업을 꺼내 추론 (컨슈머) |
+| MySQL | 진료기록, X-Ray, 예측 결과 저장 |
+| 공유 볼륨 | 업로드한 X-Ray와 히트맵 파일을 API와 워커가 함께 사용 |
+
+#### Redis 키 설계
+
+| 키 | 자료구조 | 내용 |
+|---|---|---|
+| `ai:predict:queue` | 리스트 | 대기 중인 `task_id` |
+| `ai:task:{task_id}` | 해시 | `status`, `record_id`, `model`, 결과, 에러 메시지. 끝나면 1시간 뒤 삭제 |
+| `ai:lock:{record_id}:{model}` | 문자열 | 같은 진료기록·같은 모델의 중복 요청 방지. TTL 300초 |
+| `ai:predict:result:{task_id}` | Pub/Sub 채널 | 작업 완료 알림 (Pub/Sub 대기 방식일 때) |
+
+작업 상태는 `PENDING → PROCESSING → DONE` 또는 `FAILED`로 바뀝니다.
+
+#### 처리 순서
+
+1. 프론트가 예측 API를 호출한다.
+2. FastAPI가 권한과 진료기록을 확인한다.
+3. 같은 진료기록·같은 모델로 저장된 결과가 있으면 바로 돌려준다 (재사용).
+4. `SET NX EX`로 락을 잡는다. 이미 락이 있으면 진행 중인 `task_id`를 돌려준다.
+5. 작업 해시를 `PENDING`으로 만들고 `task_id`를 큐에 넣는다.
+6. 202와 `task_id`를 응답한다. (Pub/Sub 대기 방식이면 결과 채널을 기다린다.)
+7. 워커가 `BRPOP`으로 작업을 꺼내 상태를 `PROCESSING`으로 바꾼다.
+8. 워커가 추론하고 히트맵을 공유 볼륨에 저장한다.
+9. 결과를 저장하고 상태를 `DONE`(실패하면 `FAILED`)으로 바꾼 뒤 락을 지운다.
+10. 프론트가 상태 조회로 결과를 받아 화면에 보여준다.
+
+#### 프로듀서 (FastAPI)
+
+```python
+import uuid
+import redis.asyncio as redis
+
+r = redis.from_url("redis://redis:6379/0", decode_responses=True)
+
+async def enqueue_predict(record_id: int, model: str) -> str:
+    lock_key = f"ai:lock:{record_id}:{model}"
+    task_id = str(uuid.uuid4())
+
+    # 락이 없을 때만 잡는다. 이미 있으면 진행 중인 작업을 돌려준다.
+    if not await r.set(lock_key, task_id, nx=True, ex=300):
+        return await r.get(lock_key)
+
+    await r.hset(f"ai:task:{task_id}", mapping={
+        "status": "PENDING",
+        "record_id": record_id,
+        "model": model,
+    })
+    await r.lpush("ai:predict:queue", task_id)
+    return task_id
+```
+
+#### 워커
+
+```python
+import redis
+
+r = redis.from_url("redis://redis:6379/0", decode_responses=True)
+model = load_model()   # 워커가 켜질 때 한 번만
+
+while True:
+    _, task_id = r.brpop("ai:predict:queue")   # 작업이 올 때까지 대기
+    key = f"ai:task:{task_id}"
+    task = r.hgetall(key)
+    r.hset(key, "status", "PROCESSING")
+    try:
+        result = predict(model, int(task["record_id"]))
+        save_result(result)
+        r.hset(key, mapping={"status": "DONE", "result_id": result.id})
+    except Exception as e:
+        r.hset(key, mapping={"status": "FAILED", "error": str(e)})
+    finally:
+        r.delete(f"ai:lock:{task['record_id']}:{task['model']}")
+        r.expire(key, 3600)
+```
+
+Pub/Sub 대기 방식이라면 워커가 마지막에 `r.publish(f"ai:predict:result:{task_id}", "DONE")`을 보내고, API는 큐에 넣기 전에 이 채널을 구독해 두었다가 결과를 받아 응답합니다.
+
+#### docker-compose 추가
+
+```yaml
+services:
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes   # 재시작해도 큐 유지
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  ai-worker:
+    build: ./ai_worker
+    command: python worker.py
+    depends_on:
+      redis:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    volumes:
+      - media_volume:/app/media
+
+volumes:
+  redis_data:
+  media_volume:
+```
+
+FastAPI 서비스에는 `REDIS_URL=redis://redis:6379/0` 환경변수와 같은 `media_volume`을 연결합니다.
+
+### 알아 둘 개념
+
+| 개념 | 설명 |
+|---|---|
+| 경쟁 상태 (race condition) | 여러 요청이 같은 데이터를 동시에 다뤄 순서에 따라 결과가 달라지는 상태 |
+| 원자성 (atomicity) | 중간에 끼어들 수 없이 한 번에 끝나는 동작. `SET NX`는 확인과 저장을 한 번에 함 |
+| 분산 락 | 여러 프로세스가 공유하는 락. Redis 키 하나로 구현 |
+| 멱등성 (idempotency) | 같은 요청을 여러 번 보내도 결과가 한 번 보낸 것과 같음. 락과 결과 재사용으로 보장 |
+| 백프레셔 (backpressure) | 처리 속도보다 요청이 많을 때 큐 길이로 속도를 조절하는 것 |
+
+### 고려할 점
+
+- 워커가 작업 도중 꺼지면 `BRPOP`으로 꺼낸 작업이 사라집니다. `BLMOVE`로 처리 중 목록에 옮겨 두고 끝나면 지우면, 워커가 다시 켜졌을 때 남은 작업을 복구할 수 있습니다.
+- 실패한 작업은 재시도 횟수를 정해 두고, 넘으면 `FAILED`로 남깁니다.
+- 락의 TTL(300초)은 추론 시간보다 넉넉하게 잡아, 워커가 죽어도 락이 영원히 남지 않게 합니다.
+- Redis는 메모리 저장소라 재시작하면 데이터가 사라질 수 있습니다. AOF(`--appendonly yes`)로 디스크에 기록하고, 끝난 작업 해시는 TTL로 지워 메모리를 아낍니다.
+- 결과의 원본은 MySQL입니다. Redis는 전달과 상태 확인에만 씁니다.
+
+---
+
+## 13. 요구사항과 다르게 결정한 부분
 
 | 항목 | 요구사항 | 결정 | 이유 |
 |---|---|---|---|
@@ -2209,7 +2487,7 @@ docker compose ps              # 두 컨테이너 모두 healthy인지 확인
 
 ---
 
-## 13. 프로젝트 과정 총정리
+## 14. 프로젝트 과정 총정리
 
 마지막 과제(Final Step)는 지금까지의 과정을 단계별로 정리해 README.md에 쓰고 `main`에 병합하는 것입니다. 이 장은 README에 그대로 옮길 수 있게 단계별로 요약한 것입니다.
 
@@ -2218,14 +2496,15 @@ docker compose ps              # 두 컨테이너 모두 healthy인지 확인
 | 번호 | 단계 | 이 문서 | 산출물 |
 |---|---|---|---|
 | 1 | Team Rule 정의 | 1장 | `docs/day01_team_rules.md` |
-| 2 | 사용자 요구사항 정의 | 6~9장의 요구사항 ID, 12장 | API 설계 문서의 요구사항 ID 표 |
+| 2 | 사용자 요구사항 정의 | 6~9장의 요구사항 ID, 13장 | API 설계 문서의 요구사항 ID 표 |
 | 3 | API 명세서 작성 | 6~9장 | User, 환자·진료기록, AI 예측 API 설계 문서 |
 | 4 | Git & GitHub 브랜치 전략 | 2장, 3장 | `docs/day02_git_branch_전략.md` |
 | 5 | 프로젝트 세팅 | 4장, 5장 | 프로젝트 구조 정리, DB 마이그레이션 |
 | 6 | API·AI 워커 코드 작성과 병합 | 7~9장 | API 20개, `worker/model.py` |
 | 7 | 아키텍처 설계와 화면 연결 | 4장, 10장 | 레이어드 아키텍처, 앱 실행 화면 |
 | 8 | 도커 인프라 파일 작성 | 11장 | `app/Dockerfile`, `.dockerignore`, `docker-compose.yml` |
-| 9 | QA | 7~9장의 테스트, 8장 통합 테스트 시나리오 | 통합 테스트 시나리오와 결과 |
+| 9 | 동시성 문제 해결 설계 | 12장 | Redis 큐·워커 아키텍처 설계 |
+| 10 | QA | 7~9장의 테스트, 8장 통합 테스트 시나리오 | 통합 테스트 시나리오와 결과 |
 
 ### 단계별로 한 일
 
@@ -2282,7 +2561,13 @@ docker compose ps              # 두 컨테이너 모두 healthy인지 확인
 - `.dockerignore`로 `.env`, 캐시, 모델 파일을 이미지에서 뺐다.
 - `docker-compose.yml`로 FastAPI와 MySQL을 함께 띄우고, MySQL이 준비된 뒤 FastAPI가 켜지면서 alembic을 자동 적용하게 했다.
 
-**9. QA**
+**9. 동시성 문제 해결 설계**
+
+- 여러 사용자가 동시에 예측을 요청하면 추론이 API를 막고 결과가 중복 저장될 수 있다는 것을 정리했다.
+- FastAPI는 작업을 Redis 큐에 넣기만 하고, 별도 워커가 꺼내 추론하는 구조를 설계했다.
+- `SET NX EX` 락으로 같은 진료기록의 중복 추론을 막고, `task_id`로 요청과 결과를 짝지었다.
+
+**10. QA**
 
 - 단계마다 Swagger 확인, pytest 자동 테스트, 프론트 화면 통합 테스트 시나리오를 만들어 확인했다.
 - 통합 테스트에서 찾은 문제(필드 이름 불일치, 탈퇴 후 로그아웃 반복, 9시간 차이 나는 시각, 브라우저 캐시)를 고쳤다.
