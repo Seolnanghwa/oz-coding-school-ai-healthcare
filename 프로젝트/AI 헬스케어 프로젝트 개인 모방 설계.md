@@ -1377,6 +1377,191 @@ async def get_users(admin: AdminUser, db: DBSession):
 
 - `selectinload(MedicalRecord.xray_images)`로 이미지를 함께 불러와 쿼리를 한 번에 끝냅니다.
 
+### 진행 순서
+
+1. `docs/patient-api-template_YYMMDD` 브랜치에서 설계 문서와 코드 뼈대를 함께 만들어 `develop`에 merge합니다.
+   - 설계 문서: 공통 사항(엔드포인트, 필드 이름, 권한, X-Ray 규칙, 삭제 규칙)과 API 8개의 빈 칸
+   - 코드: `MedicalUser`, 응답 스키마, 공통 조회 함수, 빈 라우터 파일, `main.py` 라우터 등록
+2. 뼈대가 들어간 `develop`을 받아 기능별 브랜치에서 API를 만듭니다.
+
+| 브랜치 | API |
+|---|---|
+| `feature/patient-create-list_YYMMDD` | 환자 등록, 환자 목록 조회 (검색·필터) |
+| `feature/patient-detail-update_YYMMDD` | 환자 상세 조회, 환자 정보 수정 |
+| `feature/patient-delete_YYMMDD` | 환자 정보 삭제 |
+| `feature/medical-record-create_YYMMDD` | 진료기록 등록 |
+| `feature/medical-record-read_YYMMDD` | 환자별 진료기록 목록, 진료기록 상세 조회 |
+
+3. 아래 통합 테스트 시나리오대로 프론트 화면에서 확인한 뒤 `develop → main` PR로 반영합니다.
+
+### 코드 구조
+
+```
+app/
+├── core/
+│   ├── dependencies.py          # + MedicalUser (의료진 확인)
+│   └── files.py                 # X-Ray 파일 저장·삭제
+├── schemas/
+│   ├── patients.py              # 환자 요청·응답
+│   └── medical_records.py       # 진료기록 요청·응답
+├── repositories/
+│   ├── patients.py              # 환자 조회·저장·삭제
+│   └── medical_records.py       # 진료기록·X-Ray 조회·저장
+├── services/
+│   ├── patients.py
+│   └── medical_records.py
+└── apis/
+    ├── patients.py              # /api/v1/patients (+ /{patient_id}/medical-records)
+    └── medical_records.py       # /api/v1/medical-records
+```
+
+| 공통 코드 | 위치 | 용도 |
+|---|---|---|
+| `MedicalUser` | `app/core/dependencies.py` | 부서가 `medical`인 스태프 또는 어드민만 통과. 환자 등록, 진료기록 등록에 사용 |
+| `PatientResponse` | `app/schemas/patients.py` | 환자 응답 |
+| `MedicalRecordListResponse`, `MedicalRecordResponse` | `app/schemas/medical_records.py` | 진료기록 목록 한 줄, 상세 |
+| `get_patient_by_id` | `app/repositories/patients.py` | 환자 한 명 조회 (삭제 표시된 환자 제외). 상세·수정·삭제·진료기록 등록·목록에서 공통 사용 |
+| `get_patient_or_404` | `app/services/patients.py` | 환자가 없으면 404 `환자를 찾을 수 없습니다.` |
+| `save_xray_image`, `delete_media_file` | `app/core/files.py` | `media/xray/{uuid}.{확장자}`로 저장, 삭제 (파일이 없으면 넘어감) |
+
+- 작성 순서는 **schemas → repositories → services → apis**입니다.
+- 의존성은 타입 자리에 바로 씁니다: `user: StaffUser` (O), `Depends(StaffUser)` (X)
+- 프론트가 보내는 필드 이름은 `static/pages.js`에서 확인합니다. 환자 연락처는 DB 컬럼이 `phone`, API 필드가 `phone_number`라 헷갈리기 쉽습니다.
+
+**파일 업로드 받기 (진료기록 등록)**
+
+```python
+@medical_record_router.post("", status_code=status.HTTP_201_CREATED)
+async def create_medical_record(
+    user: MedicalUser,
+    db: DBSession,
+    patient_id: Annotated[int, Form()],
+    symptoms: Annotated[str, Form(min_length=1)],
+    xray_image: Annotated[UploadFile, File()],
+    chart_number: Annotated[str | None, Form(max_length=50)] = None,
+) -> MedicalRecordResponse:
+    ...
+```
+
+- 파일과 함께 보내는 값은 JSON 본문이 아니라 `Form()`으로 받습니다. `python-multipart` 패키지가 필요합니다 (`fastapi[standard]`에 포함).
+- `xray_image.content_type`으로 형식(`image/png`, `image/jpeg`)을, 읽은 바이트 길이로 크기(10MB)를 확인합니다.
+
+### 통합 테스트 시나리오
+
+프론트 화면에서 실제 사용자 흐름대로 확인합니다.
+
+**0단계. 준비**
+
+```bash
+git switch develop
+git pull origin develop
+uv run fastapi dev app/main.py
+```
+
+1. 부서를 **의료진**으로 회원가입합니다 (예: `doctor.test@example.com`).
+2. 어드민 계정의 회원 관리에서 권한을 `staff`로 바꿉니다. 또는 DBeaver SQL 에디터에서:
+   ```sql
+   UPDATE users SET role = 'staff' WHERE email = 'doctor.test@example.com';
+   ```
+3. 의료진 계정으로 로그인해 환자 관리 페이지가 뜨면 준비 완료입니다.
+4. 테스트용 사진: png 또는 jpg 1~2장, 실패 확인용으로 10MB 넘는 사진 1장과 png·jpg가 아닌 파일 1개를 준비합니다.
+
+**1단계. 환자 등록·목록 (REQ-PTNT-001, 002)**
+
+| # | 할 일 | 기대 결과 |
+|---|---|---|
+| 1-1 | 환자 등록: 홍길동 / 45 / 남성 / 010-1234-5678 | "환자가 등록되었습니다." → 목록에 표시 |
+| 1-2 | 김영희 / 30 / 여성, 홍영수 / 70 / 남성 추가 등록 | 목록에 3명 |
+| 1-3 | 목록의 연락처 | `010-1234-5678`처럼 하이픈이 붙어 표시 |
+| 1-4 | 나이 `0`, `150`으로 등록 | 등록됨 (경계값) |
+| 1-5 | 나이 `200`으로 등록 | "나이는 0세 이상 150세 이하여야 합니다." |
+| 1-6 | 이름 1자로 등록 | "이름은 2자 이상 30자 이하여야 합니다." |
+| 1-7 | 이름 검색 `홍` → Enter | 홍길동, 홍영수 |
+| 1-8 | 성별 `여성` 선택 → 검색 버튼 | 김영희 |
+| 1-9 | 최소 나이 `40`, 최대 나이 `60` → Enter | 홍길동 |
+| 1-10 | 최소 나이 `60`, 최대 나이 `30` → 검색 | "최소 나이는 최대 나이보다 클 수 없습니다." |
+| 1-11 | 초기화 | 전체 목록 |
+
+**2단계. 환자 상세·수정 (REQ-PTNT-003, 004)**
+
+| # | 할 일 | 기대 결과 |
+|---|---|---|
+| 2-1 | 홍길동 상세보기 | 이름(성별), 나이·연락처 표시. 진료기록 목록은 비어 있음 |
+| 2-2 | 정보 수정 → 이름 `홍길순`, 번호 `010-9876-5432` | "수정되었습니다." → 상세에 바로 반영 |
+| 2-3 | 목록으로 | 목록에도 바뀐 이름·번호 |
+
+**3단계. 진료기록 등록 (REQ-MDR-001)**
+
+| # | 할 일 | 기대 결과 |
+|---|---|---|
+| 3-1 | 홍길순 상세 → 진료 기록 등록 | 입력 페이지. 차트 번호 예시와 `(png, jpg, 10MB 이하)` 안내 |
+| 3-2 | 파일 선택 창 열기 | png·jpg만 고를 수 있음 |
+| 3-3 | 사진 선택 | 미리보기 표시 |
+| 3-4 | 차트 번호 `CH-20261214-001`, 증상 짧게 → 등록 | "진료 기록이 등록되었습니다." → 목록에 표시 |
+| 3-5 | `CH-20261214-002`, 증상 100자 넘게 → 등록 | 등록됨 |
+| 3-6 | `CH-20261214-001`로 다시 등록 | "이미 등록된 진료 차트 넘버입니다." |
+| 3-7 | 10MB 넘는 사진 | "이미지는 10MB 이하만 업로드할 수 있습니다." |
+| 3-8 | png·jpg가 아닌 파일 ("모든 파일"로 바꿔서 선택) | "png 또는 jpeg 이미지만 업로드할 수 있습니다." |
+| 3-9 | `media/xray/` 폴더 열기 | 성공한 사진 2장만 uuid 이름으로 저장 (실패한 요청의 사진은 없음) |
+
+**4단계. 진료기록 목록·상세 (REQ-MDR-002, 003)**
+
+| # | 할 일 | 기대 결과 |
+|---|---|---|
+| 4-1 | 홍길순 상세의 진료기록 순서 | 최신순 (`-002`가 위) |
+| 4-2 | 100자 넘는 증상 | 목록에서 `…`로 잘려 표시 |
+| 4-3 | 진료기록 상세보기 | AI 예측 API가 생기기 전에는 "Not Found" 알림 |
+| 4-4 | Swagger `GET /api/v1/medical-records/{record_id}` | 200, 증상 전체 + `xray_image_url` |
+| 4-5 | `xray_image_url`을 브라우저 주소창에 입력 | 업로드한 사진이 열림 |
+
+> 4-3이 Not Found인 이유: 프론트는 진료기록 상세와 AI 예측 결과(`/analyses`)를 연달아 부르는데, 예측 API가 아직 없어 404가 나면 화면을 그리기 전에 멈춥니다. 진료기록 상세 API 자체는 Swagger로 확인하고, 화면은 9장 AI 예측 API를 만든 뒤 확인합니다.
+
+**5단계. 환자 삭제 (REQ-PTNT-005)**
+
+| # | 할 일 | 기대 결과 |
+|---|---|---|
+| 5-1 | 홍길순 상세 → 삭제 | "관련 데이터가 모두 삭제됨" 경고 팝업 |
+| 5-2 | 확인했습니다. | "삭제되었습니다." → 목록에서 사라짐 |
+| 5-3 | `media/xray/` 폴더 다시 보기 | 홍길순의 사진 2장이 삭제됨 |
+| 5-4 | 주소창에 `/patients/(홍길순 id)` 직접 입력 | 환자를 찾을 수 없다는 오류 |
+| 5-5 | 진료기록이 없는 환자 삭제 | 정상 삭제 |
+
+**6단계. 권한**
+
+| # | 계정 | 할 일 | 기대 결과 |
+|---|---|---|---|
+| 6-1 | 스태프 (개발·연구 부서) | 환자 등록, 진료기록 등록 | "의료진만 이용할 수 있습니다." |
+| 6-2 | 스태프 (개발·연구 부서) | 환자 목록·상세·수정·삭제 | 모두 가능 |
+| 6-3 | 대기자 | `/patients` 접속 | 홈으로 이동 |
+| 6-4 | 로그아웃 상태 | `/patients` 접속 | 로그인 화면으로 이동 |
+
+**정리**
+
+- 남은 환자는 화면의 삭제 버튼으로 지웁니다 (사진도 같이 삭제).
+- 테스트 계정은 DBeaver에서 지웁니다: `DELETE FROM users WHERE email = 'doctor.test@example.com';`
+
+### Git 충돌(Conflict)이 나는 기준
+
+Git은 합칠 때 세 버전을 비교합니다: 갈라지기 전의 원래 버전, 내 브랜치 버전, 상대 브랜치 버전. 한쪽만 바꾼 부분은 자동으로 반영하고, 양쪽이 같은 부분을 고쳤을 때만 멈추고 충돌을 냅니다.
+
+| 충돌이 나는 경우 | 예시 |
+|---|---|
+| 같은 줄을 둘 다 다르게 고침 | 둘 다 맨 위 `from fastapi import ...` 줄에 필요한 것을 추가 |
+| 붙어 있는 줄을 각자 고침 | 바뀐 곳 사이에 안 바뀐 줄이 하나도 없으면 같은 덩어리로 봄 → 담당 구역 사이에 빈 줄 2~3줄을 두는 이유 |
+| 같은 위치에 둘 다 새 줄을 넣음 | 같은 구역 제목 바로 아래에 둘 다 코드를 넣으면 어느 쪽을 먼저 둘지 모름 |
+| 한쪽은 고치고 한쪽은 삭제 | `modify/delete` 충돌 |
+| 이미지 같은 바이너리 파일을 둘 다 바꿈 | 줄 단위 비교가 안 돼서 조금만 달라도 충돌 |
+
+- 공백도 변경으로 봅니다. 들여쓰기, 줄 끝 공백, 빈 줄 하나만 달라도 충돌할 수 있습니다.
+- 충돌이 안 났다고 코드가 맞는 것은 아닙니다. 다른 줄에 같은 함수를 넣으면 충돌 없이 함수가 두 개가 됩니다.
+
+**충돌을 줄이는 방법**
+
+1. 자주 `git pull origin develop`으로 최신 파일을 받습니다.
+2. 뼈대 파일에서는 내 구역만 작성하고, 다른 구역의 주석이나 빈 줄을 지우지 않습니다. 커밋 전에 `git diff`로 내 구역만 바뀌었는지 확인합니다.
+3. `import` 줄처럼 함께 고치는 곳에서 충돌이 나면 `Accept Both Changes` 후 중복만 지웁니다.
+4. PR을 오래 열어 두지 않습니다. 리뷰 요청이 오면 바로 확인합니다.
+
 ---
 
 ## 9. AI 폐렴 예측 API
