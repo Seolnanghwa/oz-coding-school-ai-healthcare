@@ -21,7 +21,8 @@ X-Ray 이미지로 폐렴 여부를 예측하는 백오피스 웹 서비스입�
 7. [User API](#7-user-api)
 8. [환자·진료기록 API](#8-환자진료기록-api)
 9. [AI 폐렴 예측 API](#9-ai-폐렴-예측-api)
-10. [요구사항과 다르게 결정한 부분](#10-요구사항과-다르게-결정한-부분)
+10. [프론트 연결과 앱 실행 화면](#10-프론트-연결과-앱-실행-화면)
+11. [요구사항과 다르게 결정한 부분](#11-요구사항과-다르게-결정한-부분)
 
 ---
 
@@ -691,7 +692,7 @@ from .ai_analysis_results import AIAnalysisResult
 
 | 대상 | 방식 | 이유 |
 |---|---|---|
-| 회원 | 삭제 표시 + 개인정보 즉시 삭제 | X-Ray를 누가 올렸는지 기록을 남기기 위해 (10장) |
+| 회원 | 삭제 표시 + 개인정보 즉시 삭제 | X-Ray를 누가 올렸는지 기록을 남기기 위해 (11장) |
 | 환자와 진료기록, X-Ray, AI 결과 | 영구 삭제 | 요구사항에 "영구 삭제"가 명시됨 (8장) |
 
 - FK 삭제 동작은 `RESTRICT`로 둡니다. 실수로 부모를 지워 자식이 함께 사라지는 일을 DB가 막고, 환자 삭제는 service가 자식부터 순서대로 지웁니다.
@@ -1824,7 +1825,113 @@ uv run pytest -q                             # 전체
 
 ---
 
-## 10. 요구사항과 다르게 결정한 부분
+## 10. 프론트 연결과 앱 실행 화면
+
+### 진행 순서
+
+1. AI Agent(Claude Code 등)로 `static/apis.js`가 부르는 주소·메서드 20개와 `app/apis/*.py` 라우트를 하나씩 대조합니다.
+2. `fastapi run app/main.py`로 앱을 실행하고, 화면에서 20개 API를 직접 호출해 확인합니다.
+3. 확인 중 발견한 문제를 고쳐 `develop`에 merge합니다.
+4. API별 실행 화면을 캡처해 `docs/images/day07/`에 넣고 실행 화면 문서를 씁니다.
+5. `develop → main` PR로 반영합니다.
+
+> `fastapi dev`는 개발 모드라 코드를 바꾸면 자동으로 다시 시작하고, `fastapi run`은 운영 모드라 다시 시작하지 않습니다. 개발 중에는 `dev`, 확인·제출용 실행은 `run`을 씁니다.
+
+### API 연결 구조
+
+```
+templates/*.html (버튼·폼)
+  → static/pages.js (입력값 읽기, 결과를 화면에 그리기)
+    → static/apis.js (fetch로 /api/v1/... 요청, Authorization 헤더에 액세스 토큰)
+      → app/apis/*.py (라우터) → services → repositories → DB
+```
+
+- `apis.request()`가 모든 요청의 공통 통로입니다. 401이 오면 `/users/refresh`로 토큰을 다시 받고 원래 요청을 다시 보냅니다.
+- 처음부터 `apis.js`의 주소·요청 필드·응답 필드에 맞춰 API를 설계했기 때문에, 이 단계에서는 프론트 코드를 거의 고치지 않고 연결됩니다.
+  - 예: 환자 응답은 DB 컬럼 `phone`을 프론트가 읽는 `phone_number`로 이름만 바꿔 내보냅니다.
+  - 예: 진료기록 등록은 프론트가 `FormData`로 파일과 함께 보내서 서버도 `Form()`, `UploadFile`로 받습니다.
+
+### 연결하면서 맞춘 것
+
+| 내용 | 맞춘 쪽 |
+|---|---|
+| 비밀번호 변경 요청 필드 이름을 `current_password`로 | 서버 |
+| 로그아웃에서 로그인 확인 제거 (토큰 만료 후에도 로그아웃 가능) | 서버 |
+| 대기자도 마이페이지 접근, 비밀번호 보기 아이콘 | 프론트 |
+| 환자·진료기록 오류 문구를 한글로, 검색 방식 정리 | 서버·프론트 |
+| AI 예측 결과 표에 ID·히트맵 열 추가 | 프론트 |
+| 차트 번호 자동 발급 (입력칸을 선택 입력으로) | 서버·프론트 |
+| 시각을 한국 시간으로 표시(UTC 표시), 휴대폰 번호 `010` 규칙, 버튼 이름, JS·CSS 캐시 버전 | 서버·프론트 |
+
+### API별 실행 화면 확인
+
+| # | 기능 | 화면에서 하는 일 | 기대 결과 | 연결 |
+|---|---|---|---|---|
+| 1 | 회원가입 | 상단 메뉴 → 회원가입, 정보 입력 후 "가입하기" | 201, "회원가입이 완료되었습니다." 후 로그인 화면. 권한 `pending` | `signup.html` → `pages.handleSignup` → `apis.signup()` |
+| 2 | 로그인 | 이메일·비밀번호 입력 후 "로그인" | 200, 액세스 토큰은 `localStorage`, 리프레시 토큰은 쿠키. 상단에 `이름(부서)` 표시, 관리자는 "회원 관리" 메뉴 | `login.html` → `pages.handleLogin` → `apis.login()` |
+| 3 | 토큰 재발급 | 버튼 없음. `localStorage` 토큰을 틀린 값으로 바꾼 뒤 환자 목록으로 이동 | 401 → `/users/refresh` 200 → 재요청 200. 로그아웃되지 않고 화면 정상 | `apis.request()` (401 처리) |
+| 4 | 로그아웃 | 상단 오른쪽 "로그아웃" | 200, 쿠키·토큰 삭제 후 로그인 화면 | `app.js` `logout()` → `apis.logout()` |
+| 5 | 내 정보 조회 | 상단 `이름(부서)` 클릭 | 200, 이메일·이름·부서·성별·휴대폰 번호·권한 | `my-page.html` → `pages.renderMyPage` → `apis.getMe()` |
+| 6 | 내 정보 수정 | 마이페이지 "정보 수정"에서 부서·번호 변경 | 200, 내 정보와 상단 `이름(부서)` 갱신 | `pages.handleUpdateMe` → `apis.updateMe()` |
+| 7 | 비밀번호 변경 | 현재·새 비밀번호 입력 | 200, "비밀번호가 변경되었습니다." 규칙 위반이면 오류 문구 | `pages.handleUpdatePassword` → `apis.updatePassword()` |
+| 8 | 회원 탈퇴 | "회원 탈퇴" → 확인 | 204, 로그아웃 후 로그인 화면 | `pages.handleDeleteMe` → `apis.deleteMe()` |
+| 9 | 회원 목록 | 관리자 → "회원 관리", 검색·부서 필터 | 200, 검색어는 `?query=`로 요청. 내 계정 권한 칸은 잠김 | `admin-users.html` → `pages.renderAdminUsers` → `apis.adminGetUsers()` |
+| 10 | 권한 변경 | 권한 드롭다운에서 `승인대기` → `일반회원` | 200, 목록 새로 고침. 승인된 회원은 환자 관리 사용 가능 | `pages.handleRoleUpdate` → `apis.adminUpdateUserRole()` |
+| 11 | 환자 등록 | 환자 관리 → "환자 등록" (의료진만) | 201, "환자가 등록되었습니다." 후 목록 | `patient-create.html` → `pages.handlePatientCreate` → `apis.createPatient()` |
+| 12 | 환자 목록 | 이름 검색, 성별·나이 필터 | 200, 검색어는 `?name=`으로 요청 | `patients.html` → `pages.renderPatients` → `apis.getPatients()` |
+| 13 | 환자 상세 | "상세보기" | 200, 이름·성별·나이·연락처와 진료기록 목록 | `patient-detail.html` → `pages.renderPatientDetail` → `apis.getPatient()` |
+| 14 | 환자 수정 | "정보 수정" 창에서 연락처 변경 | 200, 바뀐 값으로 갱신 (나이·성별은 수정 불가) | `pages.handlePatientUpdate` → `apis.updatePatient()` |
+| 15 | 환자 삭제 | "삭제" → "확인했습니다." | 200, 진료기록·AI 결과와 X-Ray·히트맵 파일까지 삭제 후 목록 | `pages.handlePatientDelete` → `apis.deletePatient()` |
+| 16 | 환자별 진료기록 목록 | 환자 상세 아래 "진료 기록 목록" | 200, ID·차트 번호·증상·등록일 (한국 시각) | `pages.renderPatientDetail` → `apis.getPatientMedicalRecords()` |
+| 17 | 진료기록 등록 | "진료 기록 등록", 증상 입력, X-Ray 선택(미리보기), 차트 번호는 비움 | 201, 차트 번호 `CH-YYYYMMDD-0001` 자동 발급 | `record-create.html` → `pages.handleRecordCreate` → `apis.createMedicalRecord()` (`FormData`) |
+| 18 | 진료기록 상세 | 진료기록 "상세보기" | 200, 차트 번호·증상·등록일과 X-Ray 이미지 | `record-detail.html` → `pages.renderRecordDetail` → `apis.getMedicalRecord()` |
+| 19 | AI 폐렴 예측 | "AI 예측 결과보기" | 201, "AI 예측이 완료되었습니다." 약 2초 안. 다시 누르면 200으로 재사용 (표 1줄 그대로) | `pages.handlePredict` → `apis.predictPneumonia()` → `worker/model.py` |
+| 20 | AI 예측 결과 목록 | 진료기록 상세를 열 때마다 자동 | 200, ID·수행 일시·폐렴 여부·Confidence·히트맵 썸네일·모델. Positive는 빨간 줄로 강조 | `pages.renderRecordDetail` → `apis.getMedicalRecordAnalyses()` |
+
+### 캡처 방법
+
+- 입력 → 결과 두 장이 필요한 화면(가입, 로그인, 환자 등록·수정·삭제, 진료기록 등록, 예측·재예측)은 2장을 찍습니다.
+- 같은 창 크기(예: 1280×860)로 찍고 아래쪽 빈 여백은 잘라냅니다.
+- 토큰 재발급은 화면에 보이지 않는 기능이라, 만료된 토큰을 넣고 요청 순서(401 → refresh 200 → 재요청 200)를 함께 보여줍니다.
+- 파일 이름은 `번호_기능_상태.png` (예: `01_signup_form.png`, `01_signup_done.png`)로 맞춥니다.
+
+### 테스트 데이터와 개인정보
+
+- 캡처 전용 계정(관리자, 일반회원)과 테스트 환자를 따로 만들어 씁니다.
+- 비밀번호 칸은 가린 상태로만 캡처하고, 이름·연락처는 `010-0000-07xx` 같은 테스트 값만 씁니다.
+- 캡처가 끝나면 계정, 환자, 진료기록, AI 결과와 X-Ray·히트맵 파일까지 모두 지웁니다.
+
+### 브랜치 정리
+
+merge가 끝나고 더 작업하지 않을 브랜치는 정리합니다.
+
+**GitHub에서**
+
+1. 저장소의 `Branches` 메뉴를 엽니다.
+2. merge된(보라색 아이콘) 내 브랜치만 휴지통 아이콘으로 지웁니다.
+3. 잘못 지웠으면 새로고침 전까지 되돌릴 수 있습니다. PR이 있던 브랜치는 PR 페이지 아래 `Restore branch`로도 살릴 수 있습니다.
+
+**로컬에서**
+
+```bash
+git status                       # 지울 브랜치에 커밋 안 한 파일이 없는지 확인
+git switch develop
+git pull origin develop
+git branch -d feature/기능명_YYMMDD
+git fetch --prune                # 원격에서 지운 브랜치를 로컬 목록에서도 정리
+```
+
+### 진행하며 알게 된 점
+
+- API를 프론트 기준으로 설계하면 연결 단계가 가벼워집니다. 처음부터 `apis.js`의 주소·필드에 맞춘 덕분에 프론트 코드를 고치지 않고 실행 확인만으로 끝납니다.
+- 화면에 안 보이는 기능(토큰 재발급)은 확인 방법을 따로 만들어야 합니다.
+- 캡처 문서도 개인정보를 신경 씁니다. 실제 계정 대신 캡처 전용 계정을 만들고 끝나면 지웁니다.
+- AI가 코드를 써 줘도 내가 이해하고 있어야 리뷰를 하거나 받을 수 있습니다.
+- 사소한 지적(이름, 공백, 주석)은 Approve + 코멘트로 넘기고, 동작이나 요구사항에 영향이 있는 것만 Request changes로 남기면 리뷰가 빨라집니다.
+
+---
+
+## 11. 요구사항과 다르게 결정한 부분
 
 | 항목 | 요구사항 | 결정 | 이유 |
 |---|---|---|---|
