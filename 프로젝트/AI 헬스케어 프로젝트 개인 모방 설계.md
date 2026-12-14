@@ -15,12 +15,13 @@ X-Ray 이미지로 폐렴 여부를 예측하는 백오피스 웹 서비스입�
 1. [팀 규칙](#1-팀-규칙)
 2. [Git 브랜치 전략](#2-git-브랜치-전략)
 3. [실습 API (회원 관리 5종)](#3-실습-api-회원-관리-5종)
-4. [DB 모델과 마이그레이션](#4-db-모델과-마이그레이션)
-5. [API 공통 설계](#5-api-공통-설계)
-6. [User API](#6-user-api)
-7. [환자·진료기록 API](#7-환자진료기록-api)
-8. [AI 폐렴 예측 API](#8-ai-폐렴-예측-api)
-9. [요구사항과 다르게 결정한 부분](#9-요구사항과-다르게-결정한-부분)
+4. [프로젝트 구조](#4-프로젝트-구조)
+5. [DB 모델과 마이그레이션](#5-db-모델과-마이그레이션)
+6. [API 공통 설계](#6-api-공통-설계)
+7. [User API](#7-user-api)
+8. [환자·진료기록 API](#8-환자진료기록-api)
+9. [AI 폐렴 예측 API](#9-ai-폐렴-예측-api)
+10. [요구사항과 다르게 결정한 부분](#10-요구사항과-다르게-결정한-부분)
 
 ---
 
@@ -450,7 +451,184 @@ app.include_router(practice_router)
 
 ---
 
-## 4. DB 모델과 마이그레이션
+## 4. 프로젝트 구조
+
+### 전체 구조
+
+```
+ai-health-web
+├── README.md
+├── alembic/                 # DB 마이그레이션 (스키마 변경 이력)
+│   ├── env.py
+│   └── versions/
+├── alembic.ini              # alembic 설정
+├── app/
+│   ├── core/                # 설정, DB 연결 등 공통 모듈
+│   │   ├── config.py
+│   │   └── db/
+│   │       ├── databases.py # DB 엔진, 세션, Base
+│   │       └── models.py    # 공통 컬럼 Mixin
+│   ├── apis/                # 라우터 (엔드포인트)
+│   ├── schemas/             # 요청·응답 형식 (Pydantic)
+│   ├── services/            # 비즈니스 로직
+│   ├── repositories/        # DB 조회·저장
+│   ├── models/              # DB 테이블 (SQLAlchemy ORM)
+│   ├── main.py              # FastAPI 앱 시작점
+│   └── Dockerfile
+├── static/                  # 프론트 파일 (HTML, JS, CSS)
+├── media/                   # 업로드 파일 (X-Ray, 히트맵)
+├── docker-compose.yml       # FastAPI + MySQL 컨테이너
+├── .env                     # DB 접속 정보 (직접 생성, 커밋 금지)
+├── pyproject.toml
+└── uv.lock
+```
+
+템플릿은 역할별로 계층을 나누는 **레이어드 아키텍처**입니다. 요청은 `apis → services → repositories → models(DB)` 순서로 내려가고, 결과는 거꾸로 올라옵니다. 계층을 나누면 한 계층을 고쳐도 다른 계층에 영향이 적고, 여러 명이 같은 파일을 고칠 일이 줄어 충돌도 덜 납니다.
+
+### 디렉터리별 역할
+
+| 디렉터리 | 역할 | 작성할 내용 |
+|---|---|---|
+| `app/core/` | 프로젝트 전체가 쓰는 공통 모듈 | 환경 설정(`config.py`), DB 연결(`db/databases.py`), 공통 컬럼(`db/models.py`), 권한 확인(`dependencies.py`), 보안(`security.py`) |
+| `app/models/` | DB 테이블과 1:1로 대응하는 SQLAlchemy 모델. 클래스 하나가 테이블 하나 | `users.py`, `patients.py`, `medical_records.py`, `xray_images.py`, `ai_analysis_results.py`, `enums.py`, `__init__.py` |
+| `app/repositories/` | DB에 직접 접근하는 계층 | 모델로 조회·생성·수정·삭제하는 함수 (`select`, `add`, `commit`) |
+| `app/schemas/` | API 요청·응답 형식을 정하는 Pydantic 모델 | `UserCreateRequest`, `UserResponse` 같은 클래스와 입력값 검증 규칙 |
+| `app/services/` | 비즈니스 로직 | 이메일 중복 확인, 비밀번호 해싱, 이미지를 `media/`에 저장하고 경로를 DB에 기록하는 일. DB는 repository를 통해서만 접근 |
+| `app/apis/` | 요청을 받는 라우터 | `APIRouter`, 엔드포인트(경로·메서드·상태 코드), service 호출 |
+
+**models와 schemas의 차이**
+
+| | models | schemas |
+|---|---|---|
+| 라이브러리 | SQLAlchemy | Pydantic |
+| 대상 | DB 테이블 | API로 주고받는 데이터 |
+| 예시 | `users` 테이블에는 `hashed_password` 컬럼이 있음 | 응답 스키마에는 비밀번호를 넣지 않음 |
+
+같은 "회원"이라도 DB에 저장하는 모양과 API로 주고받는 모양이 달라서 둘을 나눕니다.
+
+**services와 repositories를 나누는 이유**
+
+- repository는 "DB에서 어떻게 꺼내고 넣는가"만 맡습니다.
+- service는 "무엇을 해야 하는가"(규칙)를 맡습니다.
+- DB를 다른 종류로 바꿔도 repository만 고치면 되고, service와 api는 그대로 쓸 수 있습니다.
+
+### 파일별 역할
+
+| 파일 | 역할 |
+|---|---|
+| `app/main.py` | FastAPI 앱 객체(`app`)를 만드는 시작점. 라우터 등록(`include_router`), `static`·`media` 폴더 연결, 헬스체크(`/healthcheck`), 프론트 페이지(`index.html`) 반환 |
+| `app/core/config.py` | `pydantic-settings`의 `BaseSettings`로 환경 설정을 관리. `.env`를 읽어 값을 채우고, 없으면 기본값을 씀. 코드에 비밀번호를 직접 쓰지 않기 위함 |
+| `pyproject.toml` | 프로젝트 이름, 파이썬 버전(3.13 이상), 필요한 패키지 목록. pip의 `requirements.txt` 역할 |
+| `uv.lock` | 실제로 설치되는 패키지의 정확한 버전과 하위 의존성까지 기록. `uv sync`를 하면 모두 같은 버전이 설치되어 "내 컴퓨터에서는 되는데" 문제를 막음. 직접 고치지 않고 `uv add`로 패키지를 추가하면 자동 갱신 |
+
+> `main.py` 맨 아래의 `catch_all`은 모든 경로를 받아 `index.html`을 돌려줍니다. API 라우터는 반드시 `catch_all`보다 위에서 등록해야 합니다.
+
+### DB 연결 설정 (`app/core/db/databases.py`)
+
+```python
+DATABASE_PREFIX = "mysql+asyncmy://"
+DATABASE_URI = f"{settings.DB_USER}:{settings.DB_PASSWORD}@{settings.DB_HOST}:{settings.DB_PORT}/{settings.DB_NAME}"
+DATABASE_URL = f"{DATABASE_PREFIX}{DATABASE_URI}"
+
+async_engine = create_async_engine(DATABASE_URL, echo=False, future=True)
+AsyncSessionLocal = async_sessionmaker(bind=async_engine, autoflush=False, expire_on_commit=False)
+Base = declarative_base()
+
+async def async_get_db() -> AsyncGenerator[AsyncSession, None]:
+    async with AsyncSessionLocal() as db:
+        yield db
+```
+
+| 구성 요소 | 역할 |
+|---|---|
+| `DATABASE_URL` | DB 접속 주소. `mysql+asyncmy`는 MySQL을 비동기 드라이버(asyncmy)로 연결한다는 뜻. 접속 정보는 `config.py`(`.env`)에서 가져옴 |
+| `async_engine` | DB와 실제로 연결을 맺고 관리하는 엔진. 비동기라서 DB 응답을 기다리는 동안 다른 요청을 처리할 수 있음 |
+| `AsyncSessionLocal` | 세션(DB 작업 단위)을 만드는 공장. `expire_on_commit=False`는 commit 후에도 객체 값을 다시 조회하지 않고 쓸 수 있게 함 (비동기에서는 자동 재조회가 안 되기 때문) |
+| `Base` | 모든 모델이 상속하는 부모 클래스. 모델 정보가 `Base.metadata`에 모이고, alembic이 이것을 보고 테이블을 만듦 |
+| `async_get_db()` | 요청마다 세션을 열고, 요청이 끝나면 자동으로 닫음. 라우터에서 `Depends(async_get_db)`로 받아 씀 |
+
+**`.env` 파일**: `.env.example`을 복사해서 만들고, `.gitignore`에 있어 커밋되지 않습니다. 없으면 기본값으로 접속을 시도해 연결이 실패합니다.
+
+```
+DB_HOST=localhost
+DB_PORT=3306
+DB_USER=ozcoding
+DB_PASSWORD=pw1234
+DB_ROOT_PASSWORD=Password123@!
+DB_NAME=ai_health
+```
+
+**공통 컬럼 Mixin (`app/core/db/models.py`)**: 여러 테이블에 반복되는 컬럼을 미리 만들어 두고 상속만 합니다.
+
+| Mixin | 추가되는 컬럼 |
+|---|---|
+| `UUIDMixin` | `uuid` (UUID7) |
+| `TimestampMixin` | `created_at`, `updated_at` |
+| `SoftDeleteMixin` | `is_deleted`, `deleted_at` (실제로 지우지 않고 삭제 표시만) |
+
+### API 구현 흐름
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as apis
+    participant S as services
+    participant R as repositories
+    participant D as DB
+    C->>A: HTTP 요청 (JSON)
+    A->>A: schemas로 요청 검증
+    A->>S: service 호출
+    S->>R: 필요한 데이터 요청
+    R->>D: SQL 실행 (models)
+    D-->>R: 결과
+    R-->>S: 모델 객체
+    S-->>A: 처리 결과
+    A-->>C: schemas로 응답 변환 (JSON)
+```
+
+**새 API를 만들 때 작성 순서**
+
+1. **models**: 필요한 테이블이 없으면 모델 작성 → alembic 마이그레이션
+2. **schemas**: 요청(`~Request`)·응답(`~Response`) 클래스 작성
+3. **repositories**: DB 조회·저장 함수 작성
+4. **services**: 검증, 중복 확인 같은 규칙 작성, repository 호출
+5. **apis**: 엔드포인트 작성, service 호출
+6. **main.py**: 새 라우터면 `include_router`로 등록 (`catch_all`보다 위)
+7. Swagger(`/docs`)에서 테스트
+
+**예시: X-Ray 업로드가 포함된 진료기록 등록**
+
+1. 클라이언트가 `POST /api/v1/medical-records`로 환자 ID, 증상, 이미지를 보냅니다.
+2. `apis/`의 라우터가 요청을 받고 `schemas/`의 형식으로 값을 검증합니다.
+3. 라우터가 `services/`의 등록 함수를 부릅니다.
+4. service가 `repositories/`로 환자가 있는지 확인하고, 이미지를 `media/xray/`에 저장합니다.
+5. service가 `MedicalRecord`, `XrayImage` 객체를 만들어 repository로 DB에 저장합니다.
+6. 저장 결과를 `schemas/`의 응답 형식으로 바꿔 돌려줍니다.
+
+**3장 실습 API와 비교**
+
+| | 실습 API (`practice_apis.py`) | 본 프로젝트 (계층 구조) |
+|---|---|---|
+| 데이터 | 파이썬 리스트(`user_list`) | MySQL DB |
+| 코드 위치 | 한 파일에 스키마·로직·라우터 모두 | schemas / services / repositories / apis로 분리 |
+| 서버 재시작 시 | 데이터 초기화 | 데이터 유지 |
+
+---
+
+## 5. DB 모델과 마이그레이션
+
+### DBMS 선택: MySQL (Docker)
+
+| 항목 | 내용 |
+|---|---|
+| Database | MySQL 8.0 (Docker 컨테이너), DB 이름 `ai_health` |
+| ORM | SQLAlchemy 2.0 (비동기, `asyncmy` 드라이버) |
+| 마이그레이션 | alembic |
+| DB Viewer | DBeaver Community |
+
+- 템플릿의 `databases.py`가 `mysql+asyncmy`로, `docker-compose.yml`이 MySQL 8.0으로 이미 작성되어 있어 코드를 고치지 않고 쓸 수 있습니다.
+- SQLite는 서버 없이 실행되는 장점이 있지만, 템플릿이 MySQL을 가정하고 있어 `BigInteger` 같은 설정을 여러 군데 바꿔야 합니다.
+- Docker로 띄우면 같은 버전의 DB를 같은 방법으로 실행할 수 있고, 이후 Docker 배포 과제와도 바로 이어집니다.
 
 ### 테이블
 
@@ -470,25 +648,98 @@ erDiagram
     users ||--o{ xray_images : "uploader_id"
 ```
 
-- Enum(`Gender`, `Department`, `UserRole`)은 `app/models/enums.py`에 모읍니다.
-- `created_at`, `updated_at`은 `TimestampMixin`을 상속해 넣습니다.
-- 모든 모델은 `app/models/__init__.py`에서 import해야 alembic이 인식합니다.
+- Enum(`Gender`, `Department`, `UserRole`)은 `app/models/enums.py`에 모읍니다. 값을 객관식 보기처럼 미리 정해 두어 같은 뜻을 다르게 쓰거나 오타가 들어가는 것을 막습니다.
+- `created_at`, `updated_at`은 `TimestampMixin`, `is_deleted`, `deleted_at`은 `SoftDeleteMixin`을 상속해 넣습니다.
 - `ai_analysis_results.confidence`는 0~100 범위로 `CheckConstraint`를 겁니다.
 - `medical_records.chart_number`는 중복 불가(`unique`)입니다.
 
-### 마이그레이션
+### 모델 작성
 
-```bash
-docker compose up -d mysql                                  # MySQL 실행
-cp .env.example .env                                        # 환경변수 파일 (없을 때만)
-uv sync                                                     # 패키지 설치
-uv run alembic revision --autogenerate -m "create initial tables"  # 마이그레이션 파일 생성
-uv run alembic upgrade head                                 # DB에 반영
-uv run alembic downgrade -1                                 # 마지막 마이그레이션 되돌리기
+```python
+# app/models/users.py
+from sqlalchemy import BigInteger, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.db.databases import Base
+from app.core.db.models import SoftDeleteMixin, TimestampMixin
+
+
+class User(Base, TimestampMixin, SoftDeleteMixin):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    name: Mapped[str] = mapped_column(String(20))
 ```
 
-- 이미 반영한 마이그레이션 파일은 고치지 않고, 바꿀 내용은 새 마이그레이션으로 추가합니다.
-- DBeaver 접속 정보: `localhost` / `3306` / DB `ai_health` / 사용자 `ozcoding`. `Public Key Retrieval is not allowed` 오류가 나면 Driver properties에서 `allowPublicKeyRetrieval`을 `true`로 바꿉니다.
+- `Base`를 상속하면 테이블로 인식됩니다.
+- `Mapped[타입]`과 `mapped_column()`으로 컬럼을 정의합니다 (SQLAlchemy 2.0 방식).
+- 다른 테이블을 참조할 때는 `ForeignKey("테이블.컬럼", ondelete=...)`, 객체로 오갈 때는 `relationship()`을 씁니다.
+
+**모델 등록 (중요)**: `alembic/env.py`가 `from app import models`로 모델을 불러오므로, `app/models/__init__.py`에 모든 모델을 import해야 합니다. 빠뜨린 모델은 `--autogenerate`를 해도 마이그레이션 파일에 생기지 않습니다.
+
+```python
+# app/models/__init__.py
+from .users import User
+from .patients import Patient
+from .medical_records import MedicalRecord
+from .xray_images import XrayImage
+from .ai_analysis_results import AIAnalysisResult
+```
+
+### 삭제 정책
+
+| 대상 | 방식 | 이유 |
+|---|---|---|
+| 회원 | 삭제 표시 + 개인정보 즉시 삭제 | X-Ray를 누가 올렸는지 기록을 남기기 위해 (10장) |
+| 환자와 진료기록, X-Ray, AI 결과 | 영구 삭제 | 요구사항에 "영구 삭제"가 명시됨 (8장) |
+
+- FK 삭제 동작은 `RESTRICT`로 둡니다. 실수로 부모를 지워 자식이 함께 사라지는 일을 DB가 막고, 환자 삭제는 service가 자식부터 순서대로 지웁니다.
+- 조회할 때는 `is_deleted = False` 조건을 겁니다.
+
+### 마이그레이션
+
+alembic은 DB 스키마 변경을 git처럼 버전으로 관리하는 도구입니다.
+
+| 순서 | 명령어 | 설명 |
+|---|---|---|
+| 1 | `docker compose up -d mysql` | MySQL 실행 (Docker Desktop이 켜져 있어야 함) |
+| 2 | `cp .env.example .env` | 환경변수 파일 (없을 때만) |
+| 3 | `uv sync` | 패키지 설치 |
+| 4 | `uv run alembic revision --autogenerate -m "create initial tables"` | 모델과 DB를 비교해 `alembic/versions/`에 마이그레이션 파일 생성 |
+| 5 | 생성된 파일 확인 | 아래 체크리스트 |
+| 6 | `uv run alembic upgrade head` | 최신 버전까지 DB에 반영 |
+| 7 | `uv run alembic current` | 버전 번호 옆에 `(head)`가 있으면 최신 |
+| - | `uv run alembic downgrade -1` | 한 단계 되돌리기 |
+| - | `uv run alembic history` | 변경 이력 확인 |
+
+**마이그레이션 파일 확인 체크리스트**
+
+- [ ] 테이블 5개의 `create_table`이 모두 있는지
+- [ ] FK에 정한 `ondelete` 규칙이 들어 있는지
+- [ ] `unique`, `nullable`이 ERD와 같은지
+- [ ] `CheckConstraint`가 빠지지 않았는지 (autogenerate가 감지하지 못함)
+- [ ] `downgrade()`가 `upgrade()`를 정확히 되돌리는지
+
+- `alembic.ini`의 DB 주소는 비워 두고, `env.py`에서 `DATABASE_URL`로 덮어씁니다. 그래서 `.env`만 맞추면 됩니다.
+- `Base.metadata.create_all()`로 테이블을 직접 만들지 않습니다. alembic과 섞으면 버전 기록이 어긋납니다.
+- 이미 반영한 마이그레이션 파일은 고치지 않고, 바꿀 내용은 새 마이그레이션으로 추가합니다. 마이그레이션 파일은 커밋해서 공유하고, 받은 쪽은 `upgrade head`만 하면 같은 스키마가 됩니다.
+
+### DBeaver로 확인
+
+접속 정보: `localhost` / `3306` / DB `ai_health` / 사용자 `ozcoding` / 비밀번호 `pw1234`
+
+- ER 다이어그램에서 테이블 5개와 관계선이 ERD와 같은지 확인합니다.
+- 테이블별 Columns 탭에서 타입, NOT NULL, 기본값을 확인합니다.
+- 버전 기록용 `alembic_version` 테이블이 함께 생겼는지 확인합니다.
+
+| 테스트 | 기대 결과 |
+|---|---|
+| 테이블 5개에 샘플 데이터 저장 | 성공, `role` 기본값 `pending`, `is_deleted` 기본값 `False` |
+| `confidence`에 150 저장 | 거부 (0~100 CheckConstraint) |
+| 같은 `chart_number` 두 번 저장 | 거부 (unique) |
+| 진료기록이 있는 환자를 바로 `DELETE` | 거부 (`RESTRICT`) |
+| `downgrade -1` 후 `upgrade head` | 정상으로 되돌렸다가 다시 적용 |
 
 ### 주의할 점
 
@@ -499,12 +750,22 @@ uv run alembic downgrade -1                                 # 마지막 마이�
 | CheckConstraint가 마이그레이션에 없음 | autogenerate는 컬럼 안의 체크 제약을 감지하지 못함 | 마이그레이션 파일에 `sa.CheckConstraint(...)` 직접 추가 |
 | downgrade 시 인덱스 삭제 오류 | MySQL은 FK가 쓰는 인덱스를 먼저 지울 수 없음 | `drop_index`를 빼고 `drop_table`만 남김 |
 | FK 이름이 `None`으로 생성됨 | 모델에 FK 이름을 지정하지 않음 | 이름을 직접 지정 (예: `테이블_ibfk_1`) |
+| `asyncmy` 설치 실패 | Python 3.14에서 빌드가 안 됨 | Python 3.13으로 환경을 다시 만듦 |
+| 터미널에서 `docker`를 못 찾음 | Docker Desktop이 꺼져 있음 | Docker Desktop을 켜고 Engine running 확인 후 터미널을 새로 엶 |
+| DBeaver `Public Key Retrieval is not allowed` | MySQL 8 인증 방식 | Driver properties에서 `allowPublicKeyRetrieval`을 `true`로 |
 
 > autogenerate 결과는 반드시 파일을 열어 직접 확인합니다.
 
+### 진행하며 알게 된 점
+
+- 작업을 시작하기 전에 항상 `git pull origin develop`으로 최신 상태를 받습니다.
+- VS Code는 git 저장소와 연결된 폴더(프로젝트 루트)로 엽니다. 다른 폴더로 열면 git과 uv가 프로젝트를 찾지 못합니다.
+- 패키지를 추가하면 `pyproject.toml`과 `uv.lock`이 함께 바뀌었는지 `git status`로 확인하고 둘 다 커밋합니다.
+- 아직 합치지 않은 작업이 `develop`에 있으면 `develop → main` PR에 같이 올라가므로, 정리를 먼저 끝내고 `main`으로 올립니다.
+
 ---
 
-## 5. API 공통 설계
+## 6. API 공통 설계
 
 API 주소와 요청 형식은 템플릿 프론트엔드(`static/apis.js`, `static/pages.js`)가 호출하는 형식에 맞춥니다.
 
@@ -635,7 +896,7 @@ worker/
 
 ---
 
-## 6. User API
+## 7. User API
 
 ### 회원 정보 응답 (`UserResponse`)
 
@@ -813,7 +1074,7 @@ worker/
 
 ---
 
-## 7. 환자·진료기록 API
+## 8. 환자·진료기록 API
 
 ### 환자 응답 (`PatientResponse`)
 
@@ -961,7 +1222,7 @@ worker/
 
 ---
 
-## 8. AI 폐렴 예측 API
+## 9. AI 폐렴 예측 API
 
 ### 예측 결과 응답 (`AIAnalysisResponse`)
 
@@ -1051,7 +1312,7 @@ worker/
 
 ---
 
-## 9. 요구사항과 다르게 결정한 부분
+## 10. 요구사항과 다르게 결정한 부분
 
 | 항목 | 요구사항 | 결정 | 이유 |
 |---|---|---|---|
