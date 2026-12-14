@@ -14,12 +14,13 @@ X-Ray 이미지로 폐렴 여부를 예측하는 백오피스 웹 서비스입�
 
 1. [팀 규칙](#1-팀-규칙)
 2. [Git 브랜치 전략](#2-git-브랜치-전략)
-3. [DB 모델과 마이그레이션](#3-db-모델과-마이그레이션)
-4. [API 공통 설계](#4-api-공통-설계)
-5. [User API](#5-user-api)
-6. [환자·진료기록 API](#6-환자진료기록-api)
-7. [AI 폐렴 예측 API](#7-ai-폐렴-예측-api)
-8. [요구사항과 다르게 결정한 부분](#8-요구사항과-다르게-결정한-부분)
+3. [실습 API (회원 관리 5종)](#3-실습-api-회원-관리-5종)
+4. [DB 모델과 마이그레이션](#4-db-모델과-마이그레이션)
+5. [API 공통 설계](#5-api-공통-설계)
+6. [User API](#6-user-api)
+7. [환자·진료기록 API](#7-환자진료기록-api)
+8. [AI 폐렴 예측 API](#8-ai-폐렴-예측-api)
+9. [요구사항과 다르게 결정한 부분](#9-요구사항과-다르게-결정한-부분)
 
 ---
 
@@ -184,7 +185,272 @@ git branch -d feature/기능명_YYMMDD
 
 ---
 
-## 3. DB 모델과 마이그레이션
+## 3. 실습 API (회원 관리 5종)
+
+본 과제 전에 Git 브랜치 전략을 직접 써 보기 위한 실습입니다. DB 없이 메모리의 `user_list`로 회원 관리 API 5개를 만들고, 기능마다 브랜치를 나눠 PR로 합칩니다.
+
+### 진행 순서
+
+**1. 브랜치 전략 공부 문서 만들기**
+
+1. `develop`에서 `docs/branch-strategy_YYMMDD` 브랜치를 만듭니다.
+2. Git Flow와 GitHub Flow를 공부해 md 파일로 정리합니다 (2장 내용).
+3. 커밋 후 `develop`으로 PR을 올려 리뷰를 받고 merge합니다.
+
+**2. 실습 API를 브랜치로 나눠 개발하기**
+
+1. 공통 뼈대를 먼저 만들어 merge합니다: `user_list`, 공통 검증 함수, `find_user`, 응답 스키마, 라우터 등록, 회원 목록 조회 API.
+2. 뼈대가 merge된 `develop`을 받아서 나머지 API를 기능별 브랜치에서 하나씩 만듭니다.
+   - `feature/practice-user-detail-delete_YYMMDD`: 회원 상세 조회, 회원 삭제
+   - `feature/practice-user-create_YYMMDD`: 회원 생성
+   - `feature/practice-user-update_YYMMDD`: 회원 정보 수정
+3. 각 브랜치에서 서버를 켜고 Swagger(`/docs`)에서 API가 보이는지, 테스트가 맞게 동작하는지 확인합니다.
+4. 기능별로 `develop`에 PR을 올리고, 리뷰 승인 후 merge합니다.
+5. 5개가 모두 모이면 `develop → main` PR로 반영합니다.
+
+| PR | 브랜치 → 대상 | 내용 |
+|---|---|---|
+| `feat: 실습 API 뼈대 및 회원 목록 조회 API 추가` | `feature/practice-api-base` → `develop` | 공통 뼈대, `GET /practice_api/users`, `main.py` 라우터 등록 |
+| `feat: 회원 상세 조회 및 삭제 API 추가` | `feature/practice-user-detail-delete` → `develop` | `GET`, `DELETE /practice_api/users/{user_id}` |
+| `feat: 회원 생성 API 추가` | `feature/practice-user-create` → `develop` | `POST /practice_api/users` |
+| `feat: 회원 정보 수정 API 추가` | `feature/practice-user-update` → `develop` | `PATCH /practice_api/users/{user_id}` |
+| `feat: Day02 회원 관리 API 5종 main 반영` | `develop` → `main` | 5개 API 최종 반영 |
+
+> 뼈대를 먼저 merge하는 이유: 모든 API가 같은 파일(`practice_apis.py`)과 같은 검증 함수를 쓰기 때문에, 뼈대 없이 각자 시작하면 같은 코드를 따로 만들고 충돌이 납니다. 각 API 자리는 `# 회원 생성 - POST ""`처럼 주석으로 미리 비워 둡니다.
+
+### API 목록
+
+Base URL: `/practice_api/users`
+
+| # | 기능 | Method | Endpoint | 요청 | 성공 | 실패 |
+|---|---|---|---|---|---|---|
+| 1 | 회원 목록 조회 | GET | `` | - | 200 회원 목록 | - |
+| 2 | 회원 상세 조회 | GET | `/{user_id}` | 경로: `user_id` | 200 회원 정보 | 404 |
+| 3 | 회원 생성 | POST | `` | 본문: name, age, email, password (모두 필수) | 201 생성된 회원 | 409, 422 |
+| 4 | 회원 정보 수정 | PATCH | `/{user_id}` | 경로: `user_id`, 본문: age, email, password (보낸 것만 수정) | 200 수정된 회원 | 400, 404, 409, 422 |
+| 5 | 회원 삭제 | DELETE | `/{user_id}` | 경로: `user_id` | 204 본문 없음 | 404 |
+
+- 응답에는 `password`를 넣지 않습니다 (`UserResponse`: id, name, age, email).
+- 수정은 일부 항목만 바꾸므로 `PUT`이 아니라 `PATCH`를 씁니다.
+
+### 입력값 규칙
+
+| 항목 | 규칙 | 위반 시 |
+|---|---|---|
+| name | 2~10자 | 422 |
+| age | 14 이상 | 422 |
+| email | 최대 30자, `아이디@도메인.최상위도메인` 형식, 중복 불가 | 422, 중복은 409 |
+| password | 8~20자, 대문자 1개 이상, 특수문자 1개 이상 | 422 |
+| 수정 본문 | 하나 이상 입력 | 400 `수정할 항목을 하나 이상 입력해주세요.` |
+
+이메일 정규표현식 `^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$` 읽는 법:
+
+| 기호 | 뜻 |
+|---|---|
+| `[abc]` | a, b, c 중 한 글자 |
+| `[a-z]+` | a부터 z까지 한 글자 이상 |
+| `{2,}` | 앞의 것이 2개 이상 (`{2,4}`는 2~4개, `{3}`은 정확히 3개) |
+| `^`, `$` | 문자열의 시작과 끝. 없으면 `안녕gildong@test.com하세요`처럼 중간에 섞여 있어도 통과 |
+| `\.` | 점(.) 글자 그대로 |
+| `r"..."` | 역슬래시를 글자 그대로 두라는 뜻 (raw string) |
+
+### 상태 코드
+
+| 코드 | 뜻 | 쓰는 곳 |
+|---|---|---|
+| 200 OK | 성공 | 조회, 수정 |
+| 201 Created | 생성 성공 | 회원 생성 |
+| 204 No Content | 성공, 돌려줄 본문 없음 | 회원 삭제 |
+| 400 Bad Request | 요청 자체가 잘못됨 | 수정 본문이 비어 있음 |
+| 404 Not Found | 대상이 없음 | 없는 `user_id` |
+| 409 Conflict | 이미 있는 데이터와 충돌 | 이메일 중복 |
+| 422 Unprocessable Content | 형식은 맞는데 값이 규칙을 어김 | 이름 길이, 나이, 이메일 형식, 비밀번호 규칙 |
+
+### 코드 (`app/apis/practice_apis.py`)
+
+```python
+import re
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Response, status
+from pydantic import AfterValidator, BaseModel, Field
+
+practice_router = APIRouter(prefix="/practice_api/users", tags=["Practice"])
+
+# 실습용 회원 목록 (DB 대신 메모리에 저장, 서버를 다시 켜면 처음 상태로 돌아감)
+user_list = [
+    {"id": 1, "name": "홍길동", "age": 24, "email": "gildong24@example.com", "password": "Password1234!!"},
+    {"id": 2, "name": "장문복", "age": 21, "email": "moonluck12@example.com", "password": "Check1321!"},
+    {"id": 3, "name": "임우진", "age": 31, "email": "limousine33@example.com", "password": "lwsPAssword12@"},
+]
+
+
+# ===== 공통 검증 =====
+
+# 이메일 형식: 아이디@도메인.최상위도메인(2글자 이상)
+EMAIL_PATTERN = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
+
+
+def validate_email(value: str) -> str:
+    if not EMAIL_PATTERN.match(value):
+        raise ValueError("올바른 이메일 형식이 아닙니다.")
+    return value
+
+
+def validate_password(value: str) -> str:
+    if not 8 <= len(value) <= 20:
+        raise ValueError("비밀번호는 8자 이상 20자 이하여야 합니다.")
+    if not re.search(r"[A-Z]", value):
+        raise ValueError("비밀번호에 대문자가 1개 이상 포함되어야 합니다.")
+    if not re.search(r"[^a-zA-Z0-9]", value):
+        raise ValueError("비밀번호에 특수문자가 1개 이상 포함되어야 합니다.")
+    return value
+
+
+# 생성·수정 요청에서 같이 쓰는 타입
+NameType = Annotated[str, Field(min_length=2, max_length=10)]
+AgeType = Annotated[int, Field(ge=14)]
+EmailType = Annotated[str, Field(max_length=30), AfterValidator(validate_email)]
+PasswordType = Annotated[str, AfterValidator(validate_password)]
+
+
+def find_user(user_id: int) -> dict:
+    user = next((user for user in user_list if user["id"] == user_id), None)
+    if user is None:
+        raise HTTPException(status_code=404, detail="회원을 찾을 수 없습니다.")
+    return user
+
+
+def check_email_duplicate(email: str, exclude_id: int | None = None) -> None:
+    for user in user_list:
+        if user["email"] == email and user["id"] != exclude_id:
+            raise HTTPException(status_code=409, detail="이미 등록된 이메일입니다.")
+
+
+# ===== 스키마 =====
+
+class UserResponse(BaseModel):
+    # 응답에는 password를 넣지 않음
+    id: int
+    name: str
+    age: int
+    email: str
+
+
+class UserCreateRequest(BaseModel):
+    # 모든 항목 필수
+    name: NameType
+    age: AgeType
+    email: EmailType
+    password: PasswordType
+
+
+class UserUpdateRequest(BaseModel):
+    # 바꾸고 싶은 항목만 보내도 되도록 모두 선택
+    age: AgeType | None = None
+    email: EmailType | None = None
+    password: PasswordType | None = None
+
+
+# ===== API =====
+
+# 1. 회원 목록 조회
+@practice_router.get("", status_code=status.HTTP_200_OK)
+async def get_user_list() -> list[UserResponse]:
+    return [UserResponse.model_validate(user) for user in user_list]
+
+
+# 2. 회원 상세 조회
+@practice_router.get("/{user_id}", status_code=status.HTTP_200_OK)
+async def get_user(user_id: int) -> UserResponse:
+    return UserResponse.model_validate(find_user(user_id))
+
+
+# 3. 회원 생성
+@practice_router.post("", status_code=status.HTTP_201_CREATED)
+async def create_user(data: UserCreateRequest) -> UserResponse:
+    check_email_duplicate(data.email)
+
+    new_id = max((user["id"] for user in user_list), default=0) + 1
+    new_user = {"id": new_id, **data.model_dump()}
+    user_list.append(new_user)
+    return UserResponse.model_validate(new_user)
+
+
+# 4. 회원 정보 수정
+@practice_router.patch("/{user_id}", status_code=status.HTTP_200_OK)
+async def update_user(user_id: int, data: UserUpdateRequest) -> UserResponse:
+    user = find_user(user_id)
+
+    # 보낸 항목만 꺼내기
+    update_data = data.model_dump(exclude_none=True)
+    if not update_data:
+        raise HTTPException(status_code=400, detail="수정할 항목을 하나 이상 입력해주세요.")
+
+    if "email" in update_data:
+        check_email_duplicate(update_data["email"], exclude_id=user_id)
+
+    user.update(update_data)
+    return UserResponse.model_validate(user)
+
+
+# 5. 회원 삭제
+@practice_router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_user(user_id: int) -> Response:
+    user = find_user(user_id)
+    user_list.remove(user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+```
+
+- 검증 규칙은 `Annotated` 타입(`NameType`, `EmailType` 등)으로 한 번만 만들고 생성·수정 스키마가 함께 씁니다. 규칙을 바꿀 때 한 곳만 고치면 됩니다.
+- `AfterValidator`의 함수가 `ValueError`를 내면 FastAPI가 자동으로 422 응답을 만듭니다.
+- 수정은 `model_dump(exclude_none=True)`로 보낸 항목만 꺼내 `user.update()`로 반영합니다.
+- 이메일을 수정할 때는 본인을 빼고 중복을 검사합니다 (`exclude_id`).
+
+### 라우터 등록 (`app/main.py`)
+
+```python
+from app.apis.practice_apis import practice_router
+
+app = FastAPI()
+
+# 실습 API 라우터 등록 (아래 catch_all 라우트보다 먼저 등록해야 함)
+app.include_router(practice_router)
+```
+
+- 템플릿의 `main.py` 맨 아래에는 모든 주소를 받아 `index.html`을 돌려주는 `catch_all`이 있습니다. 라우터를 그보다 뒤에 등록하면 `catch_all`이 먼저 잡아서 실습 API가 동작하지 않습니다.
+
+### 확인 결과
+
+`TestClient`로 각 API를 호출해 확인했습니다.
+
+| 요청 | 결과 |
+|---|---|
+| `GET /practice_api/users` | 200, 회원 3명 (password 없음) |
+| `GET /practice_api/users/99` | 404 `회원을 찾을 수 없습니다.` |
+| `POST` 새 회원 | 201, id 4로 생성 |
+| `POST` 같은 이메일로 한 번 더 | 409 `이미 등록된 이메일입니다.` |
+| `POST` 대문자 없는 비밀번호 | 422 `비밀번호에 대문자가 1개 이상 포함되어야 합니다.` |
+| `PATCH` 빈 본문 `{}` | 400 `수정할 항목을 하나 이상 입력해주세요.` |
+| `PATCH` `{"age": 30}` | 200, 나이만 바뀜 |
+| `PATCH` 다른 회원의 이메일로 | 409 |
+| `DELETE /practice_api/users/2` | 204, 다시 삭제하면 404 |
+
+### 진행하며 알게 된 점
+
+- 저장소를 처음 만들면 기본 브랜치가 `main`이라, PR이 `main`으로 merge되는 실수가 생길 수 있습니다. Settings → General → Default branch를 `develop`으로 바꿔 둡니다.
+- 브랜치 이름은 자세할수록 좋지만 너무 길면 `git switch`할 때 불편합니다. `feature/기능명_YYMMDD` 정도로 짧게 씁니다.
+- PR 리뷰 제출 방식 세 가지
+
+| 방식 | 뜻 | 언제 |
+|---|---|---|
+| Comment | 의견만 남기고 승인·거절은 하지 않음 | 궁금한 점이 있거나 확신이 없을 때 |
+| Approve | merge해도 된다고 승인 | 코드를 확인했고 문제가 없을 때 |
+| Request changes | 고쳐야 merge할 수 있음 | merge 전에 꼭 수정할 부분이 있을 때 |
+
+---
+
+## 4. DB 모델과 마이그레이션
 
 ### 테이블
 
@@ -238,7 +504,7 @@ uv run alembic downgrade -1                                 # 마지막 마이�
 
 ---
 
-## 4. API 공통 설계
+## 5. API 공통 설계
 
 API 주소와 요청 형식은 템플릿 프론트엔드(`static/apis.js`, `static/pages.js`)가 호출하는 형식에 맞춥니다.
 
@@ -369,7 +635,7 @@ worker/
 
 ---
 
-## 5. User API
+## 6. User API
 
 ### 회원 정보 응답 (`UserResponse`)
 
@@ -547,7 +813,7 @@ worker/
 
 ---
 
-## 6. 환자·진료기록 API
+## 7. 환자·진료기록 API
 
 ### 환자 응답 (`PatientResponse`)
 
@@ -695,7 +961,7 @@ worker/
 
 ---
 
-## 7. AI 폐렴 예측 API
+## 8. AI 폐렴 예측 API
 
 ### 예측 결과 응답 (`AIAnalysisResponse`)
 
@@ -785,7 +1051,7 @@ worker/
 
 ---
 
-## 8. 요구사항과 다르게 결정한 부분
+## 9. 요구사항과 다르게 결정한 부분
 
 | 항목 | 요구사항 | 결정 | 이유 |
 |---|---|---|---|
