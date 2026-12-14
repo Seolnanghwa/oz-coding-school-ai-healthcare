@@ -2,4 +2,4 @@
 
 ## 과제 목록
 
-- [git과 github](과제_03/git과_github.md)
+- [Git과 GitHub](과제_03/git과_github.md)

@@ -1,78 +1,216 @@
-# GitHub 원격 저장소와 CSS 레이아웃
+# Git과 GitHub
 
-## 1. Git 원격 저장소 만들고 연결 및 Push 하기
+## 1. Git / GitHub
 
-### 1.1 원격 저장소란
+### 1.1 Git & GitHub를 사용해야 하는 이유
 
-**원격 저장소(Remote Repository)** 는 GitHub 같은 서버에 있는 저장소이다. 내 컴퓨터에 있는 **로컬 저장소**와 짝을 이루며, 여러 사람이 같은 코드를 공유하는 협업의 기준점이자 백업 역할을 한다.
+**버전 관리(Version Control)** 란 파일이나 코드의 변경 이력을 체계적으로 기록하고 관리하는 것이다.  
+언제, 누가, 무엇을 바꿨는지 알 수 있고, 필요하면 과거 상태로 되돌릴 수 있다.
 
-| 구분 | 로컬 저장소 | 원격 저장소 |
+| 이유 | 설명 |
+| --- | --- |
+| **버전 관리** | 코드의 변경 이력을 기록·추적. 특정 버그가 언제 생겼는지 찾을 수 있고, 잘못 수정했더라도 이전 정상 버전으로 바로 되돌릴 수 있다. |
+| **안전한 실험** | 브랜치를 만들어 기존 코드를 건드리지 않고 새 기능을 개발할 수 있다. |
+| **협업** | 여러 명이 각자의 브랜치에서 동시에 작업한 뒤 병합(merge)한다. 누가 무엇을 바꿨는지 확인하고 충돌을 해결할 수 있다. |
+| **코드 리뷰** (GitHub) | Pull Request로 변경 내용을 검토한 뒤 반영한다. |
+| **백업·중앙 저장소** (GitHub) | 클라우드에 코드가 저장되어 언제 어디서든 접근할 수 있고, 내 컴퓨터가 고장 나도 데이터가 남아 있다. |
+| **오픈 소스·포트폴리오** (GitHub) | 오픈 소스 프로젝트에 기여하거나, 내 프로젝트를 공개해 다른 사람에게 보여줄 수 있다. |
+
+**파일 복사 방식과 비교**
+
+| 파일 복사 방식 | Git 사용 |
+| --- | --- |
+| `final.py`, `final_v2.py`, `진짜최종.py`처럼 파일이 늘어남 | 변경 내용이 커밋 단위로 기록됨 |
+| 변경 이유와 내용이 남지 않음 | 언제든 특정 시점으로 되돌릴 수 있음 |
+| 어떤 파일이 최신인지 알기 어려움 | 여러 사람이 동시에 작업 가능 |
+| | 변경 이력과 책임이 명확함 |
+
+### 1.2 Git과 GitHub의 차이
+
+| | Git | GitHub |
 | --- | --- | --- |
-| 위치 | 내 컴퓨터 | GitHub 등 서버 |
-| 만드는 방법 | 프로젝트 폴더에서 `git init` | GitHub에서 `New repository` |
-| 역할 | 작업과 커밋 기록 | 공유, 협업, 백업 |
+| 정체 | 버전 관리를 위한 **도구(프로그램)** | Git 저장소를 올려두는 **웹 서비스** |
+| 동작 위치 | 내 컴퓨터(로컬). 인터넷 없이도 사용 가능 | 인터넷(원격 서버) |
+| 역할 | 변경 이력 기록, 브랜치, 병합 | 코드 공유·백업, 협업 플랫폼 |
+| 주요 기능 | commit, branch, merge 등 | Pull Request, Issue, Code Review |
 
-**원격 저장소에 올리는 이유**
+> **Git은 버전 관리 엔진, GitHub는 협업과 공유를 위한 서비스**  
+> Git은 GitHub 없이도 쓸 수 있지만, GitHub는 Git 저장소를 전제로 한다. GitHub 외에도 GitLab, Bitbucket 같은 서비스가 있다.
 
-- 코드와 Git 사용 내역(커밋 이력)을 공유할 수 있다.
-- 오픈 소스 개발에 참여하거나 내 프로젝트를 공개할 수 있다.
-- 내 컴퓨터가 고장 나도 코드가 남아 있다. (백업)
+### 1.3 Repository(레포지토리)
 
-### 1.2 전체 흐름
+파일과 그 변경 이력을 함께 관리하는 **저장소**. 줄여서 repo라고 부르며, 프로젝트 전체와 모든 버전 기록이 들어 있다.
 
-```text
-git init → git add → git commit → (GitHub 저장소 생성) → git remote add origin 주소 → git push origin main
-```
+- **로컬 저장소(Local Repository)** : 내 컴퓨터에 있는 저장소
+  - 프로젝트 폴더로 이동한 뒤 `git init`을 실행하면 그 폴더가 Git 레포지토리가 된다.
+- **원격 저장소(Remote Repository)** : GitHub 같은 서버에 있는 저장소
+  - GitHub에서 새 Repository를 만들고 `git clone`으로 내 컴퓨터에 복사
+  - 여러 사람이 같은 코드를 공유하는 협업의 기준점이자 백업 역할을 한다.
 
-```text
-Working Directory ──git add──▶ Staging Area ──git commit──▶ 로컬 저장소 ──git push──▶ 원격 저장소
-                                                                      ◀──git pull──
-```
-
-### 1.3 원격 저장소 만들고 연결 및 Push 하기
-
-**1) GitHub에서 레포지토리를 생성한다.**
-
-- 오른쪽 위 `+` > `New repository` 클릭
-- Repository name 입력, Public / Private 선택 후 `Create repository` 클릭
-- 로컬에 이미 커밋이 있다면 README, .gitignore는 추가하지 않고 빈 저장소로 만든다. (추가하면 첫 push가 거절된다.)
-
-**2) `Quick setup` 에 표시된 주소를 복사한다.** (`https://github.com/계정/저장소.git`)
-
-**3) 터미널에서 연결하고 push 한다.**
-
-```bash
-git switch main                                # main 브랜치로 이동
-git remote add origin 복사한_Quick_setup_주소   # 원격 저장소 연결
-git remote -v                                  # 연결 확인
-git push origin main                           # 로컬 커밋 업로드
-```
-
-`git remote -v` 를 실행하면 주소가 두 줄 나온다.
-
-| 구분 | 방향 | 의미 |
-| --- | --- | --- |
-| `fetch` | 원격 저장소 → 내 컴퓨터 | Download |
-| `push` | 내 컴퓨터 → 원격 저장소 | Upload |
-
-**4) GitHub에 가서 업로드한 내용을 확인한다.**
-
-> - 처음 올릴 때 `git push -u origin main` 으로 실행하면 이후에는 `git push` 만 입력해도 된다.
-> - GitHub에서 저장소 이름을 바꿨다면 `git remote set-url origin 새_주소` 로 로컬에 저장된 주소를 수정한다.
-
-### 1.4 관련 명령어
-
-#### git remote
+로컬 저장소에서 작업한 뒤 원격 저장소에 올리고(push), 원격 저장소의 변경 사항을 로컬로 가져오는(pull) 방식으로 작업한다.
 
 ```bash
 git remote add origin 원격주소      # 로컬 저장소에 원격 저장소 연결
 git remote -v                     # 연결된 원격 저장소 확인
-git remote set-url origin 새_주소   # 원격 저장소 주소 변경
 ```
 
-- `origin` 은 원격 저장소에 붙이는 별칭이며, 관례적으로 기본 원격 저장소 이름으로 쓴다.
+**작업 공간 3단계**
 
-#### git push
+```text
+Working Directory  ──git add──▶  Staging Area  ──git commit──▶  Repository
+ (파일을 수정하는 곳)            (커밋할 변경을 모으는 곳)        (버전이 기록되는 곳)
+```
+
+- **Working Directory** : 실제로 파일을 수정하는 공간. 아직 Git에 기록되지 않은 변경이 있는 상태
+- **Staging Area** : 다음 커밋에 포함할 변경 사항을 미리 골라 모아두는 공간
+- **Repository** : 커밋된 버전이 저장되는 공간
+- **HEAD** : 현재 내가 작업 중인 위치를 가리키는 포인터. 보통 현재 브랜치의 최신 커밋을 가리킨다.
+
+### 1.4 Commit(커밋)
+
+변경 사항을 하나의 기록으로 저장하는 단위, 즉 **하나의 버전**이다. 게임의 세이브 포인트와 비슷하다.
+
+- "무엇을 왜 바꿨는지"를 메시지로 남김
+- 특정 시점의 프로젝트 상태를 저장
+- 되돌아갈 수 있는 기준점 역할
+
+각 커밋에 담기는 정보
+
+- 고유 ID (해시값, 예: `a1b2c3d`)
+- 작성자
+- 작성 시간
+- 커밋 메시지
+
+```bash
+git commit -m "회원가입 기능 추가"
+```
+
+**커밋 메시지 작성 규칙** — 무엇을 했는지 한눈에 알 수 있어야 한다.
+
+- 명확하고 간결하게 작성
+- 동사로 시작 (예: `Add login API`, `Fix password validation bug`, `Refactor user service`)
+- 한 커밋 = 한 작업. 여러 기능을 한 커밋에 넣으면 나중에 문제를 찾거나 되돌리기 어렵다.
+- 작업 종류를 앞에 붙이는 방식도 많이 쓴다.
+
+```text
+feat: 로그인 기능 추가
+fix: 회원가입 시 이메일 중복 확인 오류 수정
+docs: README 설치 방법 추가
+chore: 연습 파일 추적 해제
+```
+
+### 1.5 Branch(브랜치)
+
+기존 작업과 분리되어 **독립적으로 작업할 수 있는 공간**
+
+- 기존 코드를 건드리지 않고 기능을 개발할 수 있다.
+- 여러 사람이 각자 브랜치에서 동시에 작업할 수 있다.
+- 작업이 끝나면 main 브랜치에 병합(merge)한다.
+
+```text
+main     ●───●───●───────────●
+                  \         /
+feature            ●───●───●
+```
+
+```bash
+git branch feature/login    # 브랜치 생성
+git switch feature/login    # 브랜치 전환
+```
+
+---
+
+## 2. git 기본 명령어
+
+**전체 흐름**
+
+```text
+git config → git init → (파일 수정) → git status → git add → git commit → git push
+                                                                        ↑
+                                                         git pull (원격 변경 받아오기)
+```
+
+### 2.1 git config
+
+Git의 기본 동작을 설정하는 명령어로, 커밋에 기록될 작성자 정보를 가장 먼저 설정한다.
+
+```bash
+# 전역 설정: 내 컴퓨터의 모든 저장소에 적용
+git config --global user.name "홍길동"
+git config --global user.email "hong@example.com"
+
+# 로컬 설정: 현재 저장소에만 적용 (회사/개인 프로젝트 계정을 구분할 때)
+git config user.name "홍길동"
+git config user.email "hong@example.com"
+
+# 설정 확인
+git config --list             # 전체 설정 출력
+git config --get user.name    # 특정 항목만 출력
+
+# 기본 브랜치 이름을 main으로
+git config --global init.defaultBranch main
+```
+
+### 2.2 git init
+
+현재 폴더를 Git 레포지토리로 초기화한다.
+
+```bash
+git init
+```
+
+- 숨김 폴더인 `.git`이 생성된다. 버전 기록이 모두 이 안에 저장되므로, `.git` 폴더를 지우면 Git 기록이 모두 사라진다.
+- 현재 폴더를 기준으로 버전 관리 시작
+- 이미 GitHub에 있는 저장소를 가져올 때는 `git init` 대신 `git clone [원격저장소 URL]`을 사용
+
+### 2.3 git status
+
+현재 레포지토리의 상태를 확인한다. 작업 중 상태가 헷갈릴 때 가장 먼저 사용하는 명령어다.
+
+```bash
+git status       # 저장소의 현재 상태 출력
+git status -s    # 간략하게 표시
+```
+
+확인할 수 있는 내용
+
+- 현재 브랜치
+- 수정되었지만 아직 add하지 않은 파일
+- add되어 커밋을 기다리는 파일
+- Git이 아직 추적하지 않는 새 파일(Untracked files)
+
+### 2.4 git add
+
+변경된 파일을 **Staging Area**로 올린다. 커밋에 포함할 변경을 선택하는 단계이며, 아직 커밋이 만들어진 것은 아니다. add하지 않은 파일은 커밋에 포함되지 않는다.
+
+```bash
+git add 파일명             # 특정 파일만 스테이징
+git add 디렉토리명          # 해당 디렉토리의 변경 파일 전체 스테이징
+git add .                # 현재 폴더 아래의 변경 파일 전체 스테이징
+```
+
+> `.gitignore` 파일에 적은 대상(`.env`, `__pycache__/`, `*.log` 등)은 `git add`에서 제외된다. 자세한 내용은 6장 참고.
+
+### 2.5 git commit
+
+Staging Area에 있는 변경 사항을 하나의 버전으로 기록한다.
+
+```bash
+git commit -m "커밋 메시지"            # 메시지와 함께 커밋
+git commit -am "커밋 메시지"           # 이미 추적 중인 파일의 add + commit을 한 번에
+git commit --amend                  # 마지막 커밋 수정 (메시지·파일)
+git commit --amend --no-edit        # 메시지는 그대로 두고 마지막 커밋 수정
+```
+
+커밋 이력은 `git log`로 확인한다.
+
+```bash
+git log                     # 커밋 이력 출력
+git log --oneline           # 한 줄씩 간단히 보기
+git log --oneline --graph   # 한 줄 + 그래프 형태로 출력
+```
+
+### 2.6 git push
 
 **로컬 커밋을 원격 저장소로 올리는** 명령어
 
@@ -82,7 +220,10 @@ git push                    # 이후에는 이것만으로 충분
 git push origin feature/ui  # 특정 브랜치 올리기
 ```
 
-#### git pull
+- `origin` : 원격 저장소 주소에 붙인 별명. 정해진 단어는 아니지만 관례적으로 많이 쓴다.
+- `-u` : 현재 브랜치와 원격 브랜치를 연결. 이후에는 `git push`만 입력해도 된다.
+
+### 2.7 git pull
 
 **원격 저장소의 변경 사항을 내려받아 로컬에 반영하는** 명령어 (내려받기 `fetch` + 병합 `merge`)
 
@@ -91,521 +232,503 @@ git pull                    # 연결된 원격 브랜치의 변경 사항 받기
 git pull origin main        # origin의 main을 받아 현재 브랜치에 병합
 ```
 
-> 다른 사람이 원격 저장소를 먼저 변경했다면 `git push` 가 거절된다. `git pull` 로 최신 내용을 받은 뒤 다시 `git push` 하면 된다.
+> 다른 사람이 원격 저장소를 먼저 변경했다면 `git push`가 거절된다. 협업할 때는 작업을 시작하기 전에 `git pull`로 최신 상태를 맞춘다.
 
-### 1.5 기본 브랜치를 main으로 설정하기
+### 2.8 기본 작업 흐름
 
-Git을 설치한 환경에 따라 기본 브랜치가 `master` 로 만들어질 수 있다. GitHub의 기본 브랜치는 `main` 이므로 push 전에 이름을 맞춰 준다.
+```bash
+git pull                          # 최신 상태 가져오기
+# 파일 수정
+git status                        # 변경 사항 확인
+git add .                         # 커밋할 파일 올리기
+git commit -m "커밋 메시지"        # 버전 저장
+git push                          # GitHub에 올리기
+```
+
+---
+
+## 3. Branch
+
+### 3.1 git branch 명령어
+
+| 명령어 | 설명 |
+| --- | --- |
+| `git branch` | 로컬 브랜치 목록 확인 (현재 브랜치에 `*` 표시) |
+| `git branch -a` | 원격 브랜치까지 모두 보기 |
+| `git branch [이름]` | 브랜치 생성 |
+| `git switch [이름]` | 브랜치 전환 |
+| `git switch -c [이름]` | 브랜치 생성과 동시에 전환 |
+| `git branch -m [이름] [새 이름]` | 브랜치 이름 변경 |
+| `git branch -d [이름]` | 병합된 브랜치 삭제 |
+| `git branch -D [이름]` | 병합 여부와 상관없이 강제 삭제 |
+| `git merge [이름]` | 해당 브랜치의 작업 내용을 **현재 브랜치**로 병합 |
+| `git push origin [이름]` | 브랜치를 원격 저장소에 올리기 |
+| `git checkout [이름]` | 브랜치 전환 (예전 방식) |
+| `git checkout -b [이름]` | 브랜치 생성과 동시에 전환 (예전 방식) |
+
+```bash
+git branch feature/ui     # 생성
+git switch feature/ui     # 전환
+# ... 작업 후 커밋 ...
+git switch main           # 병합 대상 브랜치(main)로 먼저 이동한 뒤
+git merge feature/ui      # feature/ui를 main에 병합
+```
+
+**브랜치 삭제 시 주의**
+
+- `-d`는 merge되지 않은 브랜치를 지우려고 하면 작업이 사라질 수 있어 거절한다.
+- merge되지 않은 브랜치는 `-D`로 강제 삭제해야 하며, 그 브랜치의 작업 내용이 필요 없을 때만 사용한다.
+
+### 3.2 브랜치 관리 전략 (main, develop, feature, hotfix, release)
+
+브랜치 관리 전략은 **어떻게 브랜치를 나누고 병합할지에 대한 팀의 약속**이며, 협업과 안정적인 배포를 위해 필요하다. 대표적인 방식이 **Git Flow**이다.
+
+| 브랜치 | 역할 | 분기 출발점 | 병합 대상 |
+| --- | --- | --- | --- |
+| `main` | 배포 가능한 **안정 버전**. 직접 수정하지 않고, 배포 시점마다 버전 태그(예: `v1.0.0`)를 붙인다 | — | — |
+| `develop` (`dev`) | 개발 중인 기능을 모아 테스트하는 버전 | `main` | `release` → `main` |
+| `feature/*` | 기능 하나를 개발 (예: `feature/login`) | `develop` | `develop` |
+| `release/*` | 배포 직전 최종 점검·버그 수정 (예: `release/1.2.0`) | `develop` | `main`, `develop` |
+| `hotfix/*` | 배포된 버전의 **긴급 수정** (예: `hotfix/login-error`) | `main` | `main`, `develop` |
+
+```text
+main     ●───────────────────────●───────────●   (배포)
+          \                     /  \         /
+hotfix     \                   /    ●───────●     (긴급 수정)
+            \                 /              \
+release      \           ●───●                \
+              \         /     \                \
+develop        ●───●───●───────●────────────────●
+                    \     /
+feature              ●───●                        (기능 개발)
+```
+
+> Git Flow는 체계적이지만 브랜치가 많아 복잡하다. 작은 프로젝트에서는 main과 feature 브랜치만 쓰는 **GitHub Flow**처럼 단순한 방식을 쓰기도 한다.
+
+### 3.3 Fast-forward
+
+**브랜치가 직선으로 이어질 때** 일어나는 병합. `main`에서 브랜치를 만든 뒤 `main`에 새 커밋이 없었다면, `main`의 포인터만 앞으로 옮기면 된다. **병합 커밋이 생기지 않는다.**
+
+merge 전
+
+```text
+main      A───B
+               \
+feature         C───D
+```
+
+merge 후 (Fast-forward)
+
+```text
+          A───B───C───D
+                      ↑
+                main, feature
+```
+
+`main`이 가리키는 위치가 B에서 D로 이동할 뿐, 새로운 커밋은 생기지 않아 기록이 한 줄로 유지된다.
+
+```text
+$ git merge feature
+업데이트 중 d0bee2f..d16cece
+Fast-forward
+ test.txt | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+```
+
+### 3.4 3-way merge
+
+**브랜치가 갈라졌다가 다시 병합될 때** 일어나는 병합.  
+브랜치를 만든 뒤 양쪽 모두에 새 커밋이 생긴 경우이며, ① 공통 조상 ② `main`의 최신 커밋 ③ `feature`의 최신 커밋 세 지점을 비교해 병합하고 **병합 커밋(merge commit)이 새로 생성된다.**
+
+```text
+main      A───B───E───M      (M = 병합 커밋)
+               \     /
+feature         C───D
+```
+
+> **분기가 없으면 Fast-forward, 분기가 있으면 3-way merge**
+
+| | Fast-forward | 3-way merge |
+| --- | --- | --- |
+| 상황 | 브랜치가 직선으로 이어짐 | 브랜치가 갈라졌다가 다시 만남 |
+| 동작 | 커밋 포인터만 이동 | 세 지점을 비교해 병합 |
+| 병합 커밋 | 생성되지 않음 | 생성됨 |
+| 충돌 가능성 | 없음 | 있음 |
+
+관련 옵션
+
+```bash
+git merge --ff [브랜치]       # fast-forward가 가능하면 포인터만 이동 (기본값)
+git merge --no-ff [브랜치]    # fast-forward가 가능해도 병합 커밋을 생성 (작업 흔적을 기록에 남김)
+git merge --squash [브랜치]   # 브랜치의 변경을 하나로 묶어 스테이징 (커밋은 직접 생성)
+```
+
+**그 밖의 병합 방식**
+
+- **rebase** : feature의 커밋을 떼어 main의 최신 커밋 뒤에 다시 붙이는 방식. 병합 커밋 없이 기록이 한 줄이 된다. 커밋을 새로 만드는 것이라 이미 다른 사람과 공유한 브랜치에는 사용하지 않는다.
+- **squash merge** : 브랜치의 여러 커밋을 하나로 묶어 반영하는 방식. GitHub에서 PR을 merge할 때 옵션으로 고를 수 있다.
+
+> `Already up to date.` : 병합하려는 브랜치의 내용이 이미 현재 브랜치에 모두 들어 있다는 뜻으로, 아무 일도 일어나지 않는다.
+
+### 3.5 Merge conflict
+
+**같은 파일의 같은 부분을 서로 다르게 수정**하면 충돌이 발생한다.  
+Git은 자동 병합을 먼저 시도하고, 어느 쪽을 남길지 정하지 못하는 경우에만 merge를 멈추고 충돌로 알려 준다.
+
+**해결 방법**
+
+1. 충돌 파일 확인 (`git status`)
+2. 충돌 코드 직접 수정
+3. add 후 새로운 커밋 생성
+
+**실습**
+
+```bash
+# 1) 레포지토리 초기화
+git init
+echo "hello" > test.txt
+git add .
+git commit -m "first commit"
+
+# 2) feature 브랜치에서 같은 파일 수정
+git branch feature
+git switch feature
+echo "hello from feature" > test.txt
+git add .
+git commit -m "update from feature"
+
+# 3) main에서도 같은 파일 수정
+git switch main
+echo "hello from main" > test.txt
+git commit -am "update from main"
+
+# 4) 병합 시도 → 충돌 발생
+git merge feature
+```
+
+```text
+자동 병합: test.txt
+충돌 (내용): test.txt에 병합 충돌
+자동 병합이 실패했습니다. 충돌을 바로잡고 결과물을 커밋하십시오.
+```
+
+충돌이 난 파일을 열면(`cat test.txt`) 충돌 지점이 표시되어 있다.
+
+```text
+<<<<<<< HEAD
+hello from main
+=======
+hello from feature
+>>>>>>> feature
+```
+
+- `<<<<<<< HEAD` ~ `=======` : 현재 브랜치(`main`)의 내용
+- `=======` ~ `>>>>>>> feature` : 병합하려는 브랜치(`feature`)의 내용
+
+남길 내용으로 파일을 고치고 표시(`<<<<<<<`, `=======`, `>>>>>>>`)를 지운 뒤 커밋한다.
+
+```bash
+vi test.txt                               # 충돌 코드 직접 수정
+git commit -am "resolve merge conflict"   # 병합 커밋 생성
+git log --oneline --graph                 # 결과 확인
+```
+
+```text
+*   3e2b2bb resolve merge conflict
+|\
+| * d16cece update from feature
+* | 61aed9a update from main
+|/
+* d0bee2f first commit
+```
+
+> 병합을 그만두고 충돌 전 상태로 돌아가려면 `git merge --abort`를 실행한다.
+
+---
+
+## 4. 원격 저장소와 협업
+
+### 4.1 원격 저장소 만들고 연결 및 Push 하기
+
+**원격 저장소에 올리는 이유**
+
+- 코드와 Git 사용 내역(커밋 이력)을 공유할 수 있다.
+- 오픈 소스 개발에 참여하거나 내 프로젝트를 공개할 수 있다.
+- 내 컴퓨터가 고장 나도 코드가 남아 있다. (백업)
+
+> 내가 커밋한 내용은 push하기 전까지 내 컴퓨터의 `.git` 폴더 안에만 있다. 커밋을 했는데 GitHub에서 보이지 않는다면 아직 원격 저장소와 연결하지 않았거나 push를 하지 않은 것이다.
+
+**순서**
+
+1. GitHub에서 레포지토리를 생성한다.
+   - 오른쪽 위 `+` > `New repository` 클릭
+   - Repository name 입력, Public / Private 선택 후 `Create repository` 클릭
+2. `Quick setup`에 표시된 주소를 복사한다. (`https://github.com/계정/저장소.git`)
+3. 터미널에서 연결하고 push 한다.
+
+```bash
+git switch main                                # main 브랜치로 이동
+git remote add origin 복사한_Quick_setup_주소   # 원격 저장소 연결
+git remote -v                                  # 연결 확인
+git push -u origin main                        # 로컬 커밋 업로드
+```
+
+`git remote -v`를 실행하면 주소가 두 줄 나온다. 아무것도 나오지 않으면 아직 연결되지 않은 상태다.
+
+| 구분 | 방향 | 의미 |
+| --- | --- | --- |
+| `fetch` | 원격 저장소 → 내 컴퓨터 | Download |
+| `push` | 내 컴퓨터 → 원격 저장소 | Upload |
+
+4. GitHub에 가서 업로드한 내용을 확인한다.
+
+**처음 push할 때 주의할 점**
+
+- 로컬에 이미 커밋이 있다면 Add README, Add .gitignore, Add license를 선택하지 않는다. 원격에 내 컴퓨터에는 없는 커밋이 먼저 생겨 첫 push가 거절된다. .gitignore가 필요하면 로컬에서 만들어 커밋한 뒤 push한다.
+- push는 **브랜치 단위**로 이루어진다. `git push -u origin main`은 main만 올리며, 다른 브랜치는 `git push origin 브랜치이름`으로 따로 올린다. 이미 main에 merge된 브랜치의 커밋은 main 기록 안에 포함되어 함께 올라간다.
+- GitHub는 계정 비밀번호로 push할 수 없다. VS Code에서 GitHub 계정으로 로그인하거나, Personal Access Token을 만들어 비밀번호 대신 입력한다.
+- GitHub에서 저장소 이름을 바꿨다면 `git remote set-url origin 새_주소`로 로컬에 저장된 주소를 수정한다.
+
+### 4.2 기본 브랜치를 main으로 설정하는 법
+
+Git을 설치한 환경에 따라 기본 브랜치가 `master`로 만들어질 수 있다. GitHub의 기본 브랜치는 `main`이므로 이름을 맞춰 준다.
 
 ```bash
 git branch -m master main                    # 현재 저장소의 master 브랜치 이름을 main으로 변경
 git config --global init.defaultBranch main  # 앞으로 git init 할 때 기본 브랜치를 main으로 생성
 ```
 
-### 1.6 자주 겪는 문제
+### 4.3 git fetch와 git pull
 
-| 상황 | 원인 | 해결 |
+| 명령어 | 방향 | 동작 |
 | --- | --- | --- |
-| 첫 push가 `rejected` | GitHub 저장소를 README 등과 함께 만들어 원격에 커밋이 있음 | `git pull origin main` 후 다시 push |
-| `error: remote origin already exists` | 이미 `origin` 이 연결되어 있음 | `git remote set-url origin 새_주소` |
-| `src refspec main does not match any` | 로컬 브랜치가 `master` 이거나 커밋이 없음 | `git branch -m master main`, 커밋 후 push |
-| 웹에서 수정 후 push 거절 | GitHub에만 새 커밋이 생김 | `git pull` 먼저 실행 |
+| `git push` | 내 컴퓨터 → 원격 저장소 | 로컬 커밋을 업로드 |
+| `git fetch` | 원격 저장소 → 내 컴퓨터 | 새 변경 사항을 가져와 확인만 하고, 내 작업 파일에는 병합하지 않음 |
+| `git pull` | 원격 저장소 → 내 컴퓨터 | 가져온 변경 사항을 내 브랜치에 병합까지 함 |
+
+```bash
+git fetch origin
+git pull origin main
+```
+
+- 다른 사람의 작업을 가져올 때는 보통 `git pull`을 쓴다.
+- `git fetch`는 바로 병합하지 않고 어떤 변경 사항이 올라왔는지 먼저 확인하고 싶을 때 사용한다.
+- VS Code가 "periodically run git fetch?"라고 묻는 것은 주기적으로 원격 저장소를 확인할지 묻는 것이다. fetch는 확인만 하므로 켜두어도 내 코드가 바뀌지 않으며, 원격에 새 커밋이 있으면 하단 상태바에 `↓1` 같은 표시로 알려준다.
+
+### 4.4 README 만들고 로컬에 반영하기
+
+`README.md`는 저장소 첫 화면에 표시되는 소개 문서이다. 파일이 없는 경우 GitHub에서 바로 만들 수 있다.
+
+1. 저장소 화면에서 `Add a README` 클릭
+2. 내용 작성 (마크다운 형식) → `Commit changes` 클릭
+3. 로컬 저장소에 반영
+
+```bash
+git pull origin main    # 로컬에 새 커밋이 없으면 Fast-forward로 반영된다
+```
+
+4. 로컬에서 README 반영 내용 확인
+
+> GitHub 웹에서 파일을 수정하면 GitHub에만 새 커밋이 생긴다. 로컬에서 다음 작업을 하기 전에 `git pull`부터 한다. 건너뛰고 push 하면 거절(`rejected`)된다.
+
+### 4.5 현업 협업 흐름
+
+팀으로 작업할 때는 main에 바로 반영하지 않고 브랜치와 Pull Request를 거친다.
+
+```text
+브랜치 생성 → 작업·커밋 → 브랜치 push → Pull Request → 리뷰·승인 → merge → 로컬 main pull
+```
+
+```bash
+git switch -c feature/login             # 1) 새 브랜치 생성
+git add .
+git commit -m "feat: 로그인 기능 추가"    # 2) 작업 후 커밋
+git push origin feature/login           # 3) 브랜치를 원격에 올리기
+# 4) GitHub 웹에서 PR 생성 → 리뷰·승인 → merge
+git switch main                         # 5) 내 컴퓨터를 최신 상태로
+git pull origin main
+```
+
+브랜치는 로컬에서 `git switch -c`로 만들고, `git push origin 브랜치이름`은 이미 만든 브랜치를 원격에 올리는 명령어다.
+
+### 4.6 Issue 생성 및 처리
+
+Issue는 할 일, 버그 리포트, 기능 요청 등을 관리하는 기능이다. Issue → 브랜치 → Pull Request → 코드 리뷰 → Merge 순서로 작업한다.
+
+**1) Issue 생성**
+
+- `Issues` 탭 > `New issue` 클릭
+- 예) "README 내용 보완" 이슈 생성 → `#1` 번호가 부여된다.
+- 담당자(Assignees), 라벨(Labels) 등을 지정한다.
+
+**2) 브랜치에서 작업 후 push**
+
+```bash
+git switch -c docs              # 브랜치 생성 + 만든 브랜치로 바로 이동
+git add README.md
+git commit -m "README Update"
+git push origin docs
+```
+
+이 시점에는 변경 내용이 `docs` 브랜치에만 있고 `main`에는 아직 반영되지 않았다.
+
+**3) Pull Request 생성**
+
+- `Code` 탭(main)에 나타난 `Compare & pull request` 버튼 클릭
+- 제목과 설명을 작성한다. (base: `main` ← compare: `docs`)
+- 설명에 `fix: #1`을 적으면 PR이 병합될 때 #1 이슈가 자동으로 종료된다. (`close`, `fix`, `resolve` 계열 키워드 + 이슈 번호)
+- `Create pull request` 클릭
+
+**4) 코드 리뷰**
+
+- `Files changed` 탭에서 변경 내용을 확인한다.
+- 코드 줄에 코멘트를 남긴다.
+- `Review changes` > `Submit review` 클릭
+
+**5) Merge**
+
+- `Merge pull request` > `Confirm merge` 클릭 → `docs`의 내용이 `main`에 병합된다.
+- #1 이슈가 종료(Closed)되었는지 확인한다.
+
+**6) 로컬 main 동기화**
+
+```bash
+git switch main
+git pull origin main
+git branch -d docs      # 병합이 끝난 브랜치 삭제
+```
+
+### 4.7 Clone, Fork, Pull Request
+
+| | Clone | Fork |
+| --- | --- | --- |
+| 복사 위치 | 내 컴퓨터 | 내 GitHub 계정 |
+| 사용 상황 | 그 저장소에 push 권한이 있을 때 (팀 내부 협업) | 원본에 push 권한이 없을 때 (오픈 소스 기여) |
+
+```text
+원본 저장소 ──fork──→ 내 GitHub 저장소 ──clone──→ 내 컴퓨터
+     ↑                                              │
+     └──────────── Pull Request ←──── push ─────────┘
+```
+
+**Pull Request(PR)** 는 내 변경 사항을 원본 저장소(또는 main 브랜치)에 반영해 달라고 요청하는 기능이다.
+
+- 변경 내용 설명 : 무엇을, 왜 바꿨는지 작성
+- 리뷰 요청 : 팀원이 코드를 확인하고 의견을 남김
+- 병합 전 검증 : 승인과 테스트를 거친 뒤 merge
+
+### 4.8 다른 레포지토리 가져오기 (Clone)
+
+`git clone`은 원격 저장소를 커밋 이력까지 그대로 내 컴퓨터로 복사한다.
+
+1. 내려받을 폴더를 만들고 이동한다.
+
+```bash
+mkdir clone
+cd clone
+```
+
+2. 내려받을 레포지토리 페이지에서 주소를 복사한다.
+   - 초록색 `<> Code` 버튼 클릭 > `HTTPS` 탭의 주소 복사
+3. 복사한 주소로 clone 한다.
+
+```bash
+git clone https://github.com/fastapi/fastapi.git
+```
+
+4. 내려받은 내용을 확인한다.
+
+```bash
+ls                      # 저장소 이름과 같은 fastapi 폴더가 생긴다
+cd fastapi
+git log --oneline -5    # 커밋 이력까지 함께 받아졌는지 확인
+git remote -v           # origin이 자동으로 연결되어 있다
+```
+
+- 원격 저장소가 `origin`으로 자동 연결되므로 `git init`, `git remote add`를 할 필요가 없다.
+- 기존 Git 저장소 폴더 안에서 clone 하면 저장소가 중첩되므로 별도 폴더에서 실행한다.
 
 ---
 
-## 2. CSS 레이아웃 (Normal Flow, Flexbox, Position, Media Query)
+## 5. Git 동작 원리
 
-### 2.1 Normal Flow
-- CSS에서 아무 레이아웃 속성도 적용하지 않았을 때의 기본 배치 규칙
-- 브라우저가 요소를 자동으로 배치하는 방식
+### 5.1 브랜치를 이동하면 파일은 어떻게 될까
 
-기본 규칙
-1. Inline 요소 : 왼쪽에서 오른쪽으로, 줄이 차면 다음 줄로 이동
-2. Block-level 요소 : 위에서 아래로, 한 줄씩 차지하며 배치
+브랜치를 바꿀 때 파일이 어디론가 옮겨지는 것은 아니다.
 
-- Normal Flow에서는 가로 정렬, 가운데 정렬, 간격 맞추기가 어려움 → Flexbox, Grid가 필요한 이유
-- Block 요소는 `width`를 줄여도 옆으로 나란히 서지 않고 계속 세로로 쌓임 (한 줄을 통째로 차지하는 성질은 그대로)
+- 모든 커밋(모든 브랜치의 버전)은 `.git` 폴더 안에 함께 저장되어 있다.
+- 내가 보고 편집하는 폴더(Working Directory)에는 한 번에 한 버전만 꺼내져 있다.
+- `git switch`를 하면 Git이 `.git`에서 해당 브랜치의 버전을 꺼내 작업 폴더의 파일을 그 내용으로 덮어쓴다.
+- 그래서 브랜치를 바꾸면 에디터의 파일 내용이 바뀌고, 한쪽 브랜치에만 있는 파일은 사라졌다가 다시 나타난다.
 
-```html
-<div class="item">A</div>
-<div class="item">B</div>
-<div class="item">C</div>
-<!-- width: 40px을 줘도 A, B, C는 세로로 쌓임 -->
+> 브랜치 이동 전에는 커밋을 먼저 해두는 것이 좋다. 커밋하지 않은 수정 사항이 있으면 Git이 이동을 막거나, 수정 사항이 다른 브랜치로 그대로 따라간다.
+
+### 5.2 커밋은 어떻게 저장될까 (증분 저장)
+
+커밋할 때마다 프로젝트 전체를 복사하지 않는다.
+
+- 바뀐 파일만 새로 저장한다.
+- 바뀌지 않은 파일은 이전에 저장된 것을 그대로 가리킨다.
+- 예 : A, B, C 중 B만 수정해서 커밋하면, 새로 저장되는 것은 B뿐이다.
+
+정확히는 커밋마다 그 시점의 전체 모습을 기록하되, 바뀌지 않은 부분은 재사용하는 방식이다. 그래서 커밋을 많이 해도 용량이 크게 늘지 않고, 브랜치를 만드는 것도 "여기서 갈라짐"이라는 표시 하나를 만드는 것이라 가볍다.
+
+---
+
+## 6. .gitignore와 연습 파일 관리
+
+### 6.1 .gitignore
+
+Git이 추적하지 않을 파일이나 폴더를 적어두는 파일이다.
+
+```text
+.env
+__pycache__/
+*.log
+scratch/
+.DS_Store
 ```
 
-#### Normal Flow의 특징 : margin 겹침(margin collapsing)
-- 세로로 쌓인 블록끼리는 위아래 margin이 더해지지 않고 **큰 쪽 하나만** 적용됨
-- 위 박스 `margin-bottom: 20px` + 아래 박스 `margin-top: 30px` → 간격은 50px이 아니라 30px
+- 폴더 이름 끝에 `/`를 붙이면 그 폴더 전체를 무시한다.
+- `.DS_Store`는 맥이 자동으로 만드는 파일로, 보통 무시 목록에 넣는다.
+- .gitignore에 넣은 대상은 add, commit 자체가 되지 않는다.
+- 이미 커밋한 파일은 나중에 .gitignore에 추가해도 계속 추적된다.
 
-#### Normal Flow를 벗어나는 방법
-- `display: flex` / `grid` : 자식들의 배치 규칙 자체를 바꿈
-- `position: absolute` / `fixed` : 요소를 흐름에서 빼서 원하는 위치에 띄움
+### 6.2 이미 올라간 파일 추적 해제
 
-### 2.2 Flex Box
-- 여러 박스를 한 방향으로 유연하게 배치하기 위한 레이아웃 시스템
-- Normal Flow를 벗어나 의도적으로 배치
-
-#### 특징
-- 1차원 레이아웃 : 가로 한 줄 또는 세로 한 줄, 한 방향으로만 배치
-    - 가로와 세로를 동시에 격자로 배치하는 2차원 레이아웃은 Grid
-- 부모가 자식의 배치와 정렬을 제어
-- 정렬과 간격 설정이 직관적
-- 부모에 `display: flex`를 주면 **자식들**의 배치가 바뀜
-    - Flex Container : `display: flex`를 준 부모
-    - Flex Item : 그 바로 아래 자식들
-
-```html
-<div class="container">          <!-- Flex Container -->
-    <div class="item">A</div>    <!-- Flex Item -->
-    <div class="item">B</div>
-    <div class="item">C</div>
-</div>
-```
-```css
-.container {
-    display: flex;
-}
-```
-- `display: flex`만 줘도 Block 요소인 A, B, C가 가로로 나란히 섬
-
-#### 주축과 교차축
-- 주축(Main Axis) : 아이템이 나열되는 방향. `flex-direction`으로 정함
-- 교차축(Cross Axis) : 주축과 수직인 방향
-
-| flex-direction | 주축 | 교차축 |
-| --- | --- | --- |
-| `row` (기본값) | 가로 → | 세로 ↓ |
-| `column` | 세로 ↓ | 가로 → |
-| `row-reverse` | 가로 ← | 세로 ↓ |
-| `column-reverse` | 세로 ↑ | 가로 → |
-
-- `justify-content`는 **주축**, `align-items`는 **교차축** 정렬
-- 그래서 `flex-direction: column`으로 바꾸면 justify-content가 세로 정렬, align-items가 가로 정렬로 역할이 바뀜
-
-#### Flexbox 정렬 이해하기 (3단계)
-1. 주축 결정 → 기본값 `flex-direction: row;`
-2. 주축 정렬 결정 → 기본값 `justify-content: flex-start;`
-3. 교차축 정렬 결정 → 기본값 `align-items: stretch;`
-
-아무것도 안 정하면 "가로로, 왼쪽부터, 세로는 꽉 채워서" 배치됨
-
-#### 박스 안 글자 정가운데 놓기
-```css
-.item {
-    width: 80px;
-    height: 80px;
-    display: flex;
-    justify-content: center;   /* 가로 가운데 */
-    align-items: center;       /* 세로 가운데 */
-}
-```
-- item도 flex container가 되어, 안의 글자가 정가운데로 옴
-- flex는 중첩 가능 : 바깥 container의 item이면서 동시에 안쪽의 container가 될 수 있음
-- 가로·세로 가운데 정렬은 Normal Flow로는 어려워서 이 패턴을 매우 자주 씀
-
-Flexbox 연습 사이트 : Flexbox Froggy (https://flexboxfroggy.com/#ko)
-
-#### Container에 주는 속성
-
-`flex-direction` : 아이템을 나열할 방향
-```css
-flex-direction: row;       /* 기본값, 가로 */
-flex-direction: column;    /* 세로 */
+```bash
+git rm -r --cached scratch/
+git commit -m "chore: 연습 파일 추적 해제"
+git push
 ```
 
-`justify-content` : 주축 방향 정렬 (아이템을 그룹으로 묶어서 어디에 둘지, 사이 공간을 어떻게 나눌지)
-- `flex-start` / `start` : 시작점에 모음 (기본값)
-- `flex-end` / `end` : 끝점에 모음
-- `center` : 가운데 모음
-- `space-between` : 양 끝 아이템은 벽에 붙이고, 사이 간격을 똑같이
-- `space-around` : 아이템마다 양옆에 같은 여백. 그래서 벽 쪽 여백은 아이템 사이 간격의 절반
-- `space-evenly` : 벽 쪽 여백까지 포함해서 모든 간격을 똑같이
+- `--cached` : 내 컴퓨터의 파일은 그대로 두고 Git 추적에서만 뺀다.
+- push하면 GitHub 레포 화면에서는 사라진다.
+- 단, 예전 커밋 기록에는 남아 있다. 기록에서까지 지우려면 히스토리를 다시 써야 해서 복잡하고 위험하므로, 비밀번호나 개인정보를 올린 경우가 아니면 하지 않는다.
 
-```
-space-between   |A    B    C|
-space-around    | A   B   C |
-space-evenly    |  A  B  C  |
-```
+### 6.3 커밋 연습용 저장소 따로 만들기
 
-`align-items` : 교차축 방향 정렬
-- `stretch` : 교차축 방향으로 꽉 채워 늘림 (기본값)
-    - row일 때 아이템 높이를 지정하지 않으면 컨테이너 높이만큼 늘어나는 이유
-- `flex-start` / `start` : 교차축 시작점
-- `flex-end` / `end` : 교차축 끝점
-- `center` : 교차축 가운데
+커밋 연습용 파일은 커밋이 되어야 하므로 .gitignore로는 해결할 수 없다. 대신 원격 저장소와 연결하지 않은 별도 저장소를 만든다.
 
-`gap` : 아이템 사이 간격
-```css
-gap: 20px;
-```
-- 아이템마다 margin을 따로 주지 않고 한 번에 동일한 간격 설정 가능
-- 벽 쪽에는 간격이 생기지 않고 **아이템 사이에만** 생김
-- `gap`은 간격 크기를 직접 정하는 것이고, `space-between` / `space-around`는 남는 공간을 어떻게 나눌지 정하는 것 (서로 다른 속성)
-
-`flex-wrap` : 줄바꿈 여부
-- `nowrap` (기본값) : 공간이 부족해도 한 줄을 유지하며 아이템이 줄어듦
-- `wrap` : 공간이 부족하면 다음 줄로 넘김
-
-#### Item에 주는 속성
-
-`flex` : 남는 공간을 얼마나 차지할지 (비율)
-```css
-.box {
-    flex: 1;
-}
-```
-- 컨테이너에서 다른 아이템이 쓰고 **남는 공간**을 차지하는 비율
-- 아이템 하나만 `flex: 1`이면 남는 공간을 그 아이템이 전부 차지
-- 여러 아이템이 모두 `flex: 1`이면 남는 공간을 똑같이 나눠 가짐 → 메뉴 칸 5개가 같은 너비가 됨
-- `flex: 2`인 아이템은 `flex: 1`인 아이템의 두 배를 차지
-
-`align-self` : 이 아이템만 교차축 정렬을 따로 지정
-```css
-#navbar__logo {
-    align-self: start;    /* 다른 아이템은 center여도 로고만 시작점에 */
-}
+```bash
+mkdir ~/git-scratch
+cd ~/git-scratch
+git init
 ```
 
-#### 실습 : 이력서 페이지 레이아웃
-footer를 항상 화면 맨 아래에 붙이기
-```css
-#contents {
-    min-height: 100vh;        /* 최소 높이를 화면 높이만큼 */
-    display: flex;
-    flex-direction: column;   /* header, 연락처, main, footer를 세로로 */
-}
+remote를 연결하지 않았으므로 커밋, 브랜치, merge 연습은 자유롭게 할 수 있고 GitHub에는 올라가지 않는다.
 
-main {
-    flex: 1;                  /* 남는 세로 공간을 main이 전부 차지 */
-}
-```
-- main이 남는 공간을 다 먹으니 footer가 자연스럽게 화면 맨 아래로 밀려남
-- 내용이 적어도 footer가 중간에 떠 있지 않는 레이아웃 (Sticky Footer)
+---
 
-- 수업 예제에서는 `#contents` 대신 `body`에 같은 설정을 줌. 어느 요소든 "세로 flex + 최소 높이 화면만큼 + main만 flex: 1" 조합이면 됨
+## 7. 핵심 요약
 
-연락처를 한 줄로 가운데 정렬
-```html
-<div id="contact-row">
-    <span>seol.ditto@gmail.com</span>
-    <span class="divider">|</span>
-    <span>010-1111-2222</span>
-    <span class="divider">|</span>
-    <a href="https://github.com/seol-ditto" id="github">
-        <i class="fa-brands fa-github"></i>GitHub
-    </a>
-</div>
-```
-```css
-#contact-row {
-    display: flex;
-    justify-content: center;
-    gap: 20px;
-}
-
-#contact-row a {
-    color: inherit;
-    text-decoration: none;
-}
-
-#contact-row a:hover {
-    text-decoration: underline;
-}
-```
-- 수업 예제처럼 `|` 구분선을 span으로 넣으면 항목 구분이 더 잘 보임
-- `#contact-row a` : 자손 선택자. contact-row 안의 a만 골라서 스타일 적용
-
-### 2.3 CSS 단위
-
-| 단위 | 기준 | 예시 |
-| --- | --- | --- |
-| `px` | 고정 크기 | `20px` |
-| `rem` | 최상위(html)의 글자 크기. 브라우저 기본값 16px | `1.5rem` = 24px |
-| `em` | 부모(자기 자신)의 글자 크기 | 부모가 20px이면 `1.5em` = 30px |
-| `%` | 부모 크기 대비 비율 | `width: 50%` |
-| `vh` | 화면(뷰포트) 높이의 1% | `100vh` = 화면 높이 전체 |
-| `vw` | 화면(뷰포트) 너비의 1% | `100vw` = 화면 너비 전체 |
-
-- `rem`은 사용자가 브라우저 글자 크기를 키우면 같이 커져서, 글자 크기와 여백에 많이 씀
-- `em`은 부모를 따라 계속 곱해져서 중첩되면 계산이 복잡해짐 → 보통 `rem`을 더 선호
-- **숫자에는 단위를 꼭 붙여야 함** (0만 예외)
-    - `padding: 0.2 0.5rem;` → `0.2`에 단위가 없어서 이 줄 전체가 무시됨
-    - `padding: 0.2rem 0.5rem;`으로 써야 적용됨
-
-### 2.4 Position
-요소를 어디에, 무엇을 기준으로 배치할지 정하는 속성
-- 기본 배치 방식인 Normal Flow를 조정하거나 벗어날 수 있음
-- 레이아웃, 오버레이(겹쳐 띄우기), 고정 UI 구현에 필수
-- `top`, `bottom`, `left`, `right` 속성과 함께 사용
-- 기본값 `static`
-    - Normal Flow 유지
-    - 위치 조정 불가 (top, left를 줘도 적용 안 됨)
-- position은 요소 하나의 위치를 조정하는 도구이지, 페이지 전체 레이아웃용은 아님 → 레이아웃은 Flexbox, Grid
-
-| position | 흐름에서 빠지는지 | 위치 기준 | 스크롤 |
-| --- | --- | --- | --- |
-| `static` (기본값) | X | 위치 이동 불가 | 같이 움직임 |
-| `relative` | X (원래 자리 유지) | 자기 원래 위치 | 같이 움직임 |
-| `absolute` | O | 가장 가까운 position이 지정된 조상 (없으면 페이지) | 같이 움직임 |
-| `fixed` | O | 화면(뷰포트) | **고정** (안 따라 움직임) |
-| `sticky` | X | 스크롤하다 지정한 위치에 닿으면 붙음 | 붙은 뒤엔 고정 |
-
-#### relative (상대 포지션)
-```css
-.box1 {
-    position: relative;
-    top: 30px;
-    left: 20px;
-}
-```
-- 원래 위치에서 위쪽 30px, 왼쪽 20px 만큼 떨어진 곳으로 박스를 들어서 옮김
-    - `top: 30px`은 위에서 30px 밀려 내려간다는 뜻 → 실제로는 아래로 이동
-- 원래 자리는 그대로 비워둠 → 다른 요소들에게 영향을 주지 않음 (box1이 옮겨졌다고 box2가 위로 올라가지 않음)
-- margin과의 차이
-    - `margin-top: 30px`으로 내리면 → 자리 자체가 커져서 아래 요소들도 같이 밀려 내려감
-    - `position: relative; top: 30px;`으로 내리면 → 보이는 위치만 바뀌고 다른 요소 배치는 그대로
-
-#### absolute (절대 포지션)
-```css
-#english {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-}
-```
-- Normal Flow에서 빠져나와 한 층 위 레이어에 떠 있게 됨
-    - 원래 자리가 사라져서 아래 요소들이 그 자리로 올라옴
-    - 다른 요소들보다 앞에 보임
-- Block 요소여도 가로 한 줄을 차지하지 않고 **내용 크기만큼** 줄어듦
-- 위치 기준 : 가장 가까운 조상 중 `position`이 static이 아닌 요소
-    - 그런 조상이 없으면 viewport(화면) 기준처럼 동작
-- 사용 예 : 아이콘, 배지(알림 숫자), 모달 내부 요소
-- 실습 : 이력서 오른쪽 위 "영문 이력서" 링크
-
-부모를 기준으로 배치하기 (수업 실습)
-```html
-<div class="container">
-    <div class="box">BOX</div>
-</div>
-```
-```css
-.container {
-    width: 200px;
-    height: 200px;
-    border: 3px solid #333;
-    position: relative;    /* 이게 있어야 box가 container 기준으로 움직임 */
-}
-
-.box {
-    width: 100px;
-    height: 100px;
-    background: #4caf50;
-    position: absolute;
-    top: 0px;
-    left: 0px;             /* container의 왼쪽 위 모서리에 붙음 */
-}
-```
-- container에 `position: relative`가 없으면 box는 화면 왼쪽 위로 날아감
-- "부모 relative + 자식 absolute"는 매우 자주 쓰는 조합
-
-#### fixed (고정 포지션)
-```css
-.box1 {
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
-}
-```
-- 화면(뷰포트)을 기준으로 위치가 고정되어 스크롤해도 따라옴
-- absolute처럼 흐름에서 빠지고, 내용 크기만큼 줄어듦
-- 예 : 오른쪽 아래 상담 버튼(플로팅 버튼), [할인 코드 생성] 버튼, 고정 헤더
-- 실습에서 `body { min-height: 20000px; }`처럼 페이지를 길게 만든 이유 : 스크롤이 생겨야 고정되는 걸 확인할 수 있어서
-
-#### sticky
-- 평소엔 Normal Flow대로 있다가, 스크롤해서 지정한 위치(`top: 0` 등)에 닿으면 그 자리에 붙음
-- 예 : 스크롤 내리면 상단에 붙는 표 제목, 메뉴바
-
-#### z-index
-- 요소가 겹칠 때 앞뒤 순서. 숫자가 클수록 앞에 보임
-- position이 static이 아닌 요소에만 적용됨
-
-### 2.5 반응형 디자인(Responsive Design)
-화면 크기와 환경에 따라 레이아웃과 스타일이 자연스럽게 변하는 디자인 방식
-- 하나의 화면 크기만으로는 모든 사용자를 만족시킬 수 없음
-- 다양한 사용자 환경 : 데스크톱(큰 화면), 태블릿, 모바일(작은 화면), 가로/세로 회전
-
-핵심 요소 3가지
-1. 유연한 레이아웃 : Flexbox, Grid
-2. 유연한 크기 단위 : %, vw, vh, rem
-3. 조건부 스타일 : Media Query
-
-글씨 크기를 rem으로 바꾸기 (수업 예시)
-- header : `2.4rem`
-- main : `1.2rem`
-- 연락처 : `0.9rem`
-- footer : `0.6rem`
-
-개발자 도구로 반응형 확인하기
-- 크롬에서 `Cmd + Option + I` → 왼쪽 위 휴대폰/태블릿 아이콘(Toggle device toolbar) 클릭
-- 화면 너비를 바꾸거나 기기(iPhone 등)를 골라서 레이아웃이 어떻게 변하는지 확인
-
-### 2.6 Media Query
-Media Query = "화면이 이 조건이면, 이 스타일을 써라"
-
-```css
-.container {
-    display: flex;               /* 기본 : 가로 메뉴 */
-}
-
-@media (max-width: 300px) {
-    .container {
-        flex-direction: column;  /* 화면 너비가 300px 이하일 때 세로 메뉴 */
-    }
-}
-```
-
-- `max-width: 300px` : 화면 너비가 300px **이하**일 때 적용
-- `min-width: 768px` : 화면 너비가 768px **이상**일 때 적용
-- media query 안의 규칙은 같은 선택자라도 **나중에** 작성되어야 기본 스타일을 덮어씀 → 보통 CSS 맨 아래에 작성
-- `<meta name="viewport" content="width=device-width, initial-scale=1.0">`가 있어야 모바일에서 제대로 동작함
-
-자주 쓰는 기준 너비(breakpoint) 예시
-- 모바일 : ~ 767px
-- 태블릿 : 768px ~ 1023px
-- 데스크톱 : 1024px ~
-
-모바일 퍼스트(Mobile First)
-- 모바일 화면 스타일을 기본으로 먼저 작성하고, `min-width`로 큰 화면 스타일을 추가하는 방식
-- 실무에서 많이 쓰는 방식
-
-메뉴가 많으면 작은 화면에서 햄버거 메뉴(☰)가 좋지만, 열고 닫는 동작은 CSS만으로 만들기 어려워서 보통 JavaScript를 함께 씀
-
-### 2.7 실습 : Navbar(내비게이션 바) 만들기
-
-```html
-<nav id="navbar">
-    <div id="navbar__logo">
-        <i class="fa-brands fa-dev"></i>
-        <a href="#">seol.ditto</a>
-    </div>
-    <ul id="navbar__menu">
-        <li><a href="">내 소개</a></li>
-        <li><a href="./resume_with_external_css.html">이력서</a></li>
-        <li><a href="">사진첩</a></li>
-    </ul>
-</nav>
-```
-
-```css
-#navbar {
-    display: flex;
-    justify-content: space-between;  /* 로고는 왼쪽 끝, 메뉴는 오른쪽 끝 */
-    align-items: center;             /* 세로 가운데 */
-}
-
-#navbar__menu {
-    display: flex;                   /* 메뉴 li들을 가로로 */
-    list-style: none;                /* 앞의 점 없애기 */
-    padding: 0;                      /* ul 기본 들여쓰기 없애기 */
-}
-
-#navbar__menu li:hover {
-    background-color: white;
-    border-radius: 0.4rem;           /* 모서리 둥글게 */
-}
-```
-
-작은 화면에서 세로 메뉴로 바꾸기
-```css
-@media (max-width: 300px) {
-    #navbar {
-        flex-direction: column;
-    }
-
-    #navbar__logo {
-        align-self: start;    /* 로고만 왼쪽 시작점에 */
-        padding-top: 0.2rem;
-    }
-}
-```
-
-수업 예제 버전 (아이콘 메뉴 추가, 400px 기준)
-```html
-<ul class="navbar__icons">
-    <li><i class="fa-brands fa-github"></i></li>
-    <li><i class="fa-brands fa-x-twitter"></i></li>
-</ul>
-```
-```css
-.navbar__icons {
-    list-style: none;
-    display: flex;
-    padding: 0;
-}
-
-@media (max-width: 400px) {
-    .navbar {
-        flex-direction: column;
-        align-items: flex-start;   /* 전체를 왼쪽 정렬 */
-        padding: 16px;
-    }
-
-    .navbar__menu {
-        flex-direction: column;    /* 메뉴도 세로로 */
-        width: 100%;
-        text-align: center;
-    }
-
-    .navbar__icons {
-        justify-content: center;
-        width: 100%;
-    }
-}
-```
-- 수업 예제는 `.navbar`(class), 내 실습은 `#navbar`(id)로 만듦. 둘 다 동작은 같지만, 재사용하려면 class가 더 일반적
-- 수업 예제는 CSS를 `navbar_style.css` 외부 파일로 분리하고 `<link>`로 연결
-- 작은 화면에서 `.navbar__menu`에 `width: 100%`를 줘야 메뉴가 가로 전체를 쓰면서 가운데 정렬됨
-    - flex item은 기본적으로 내용 크기만큼만 차지하기 때문
-
-포인트
-- **Flex 중첩** : `#navbar`(로고 + 메뉴)도 flex, 그 안의 `#navbar__menu`(메뉴 항목들)도 flex
-- `<nav>` : 메뉴 영역을 뜻하는 시맨틱 태그
-- 메뉴는 `<ul>` + `<li>`로 만드는 게 일반적. 기본 스타일(점, 들여쓰기)은 CSS로 제거
-- `body { margin: 0; }` : 브라우저가 body에 기본으로 주는 여백(약 8px)을 없애서 navbar가 화면 끝까지 붙게 함
-- `navbar__logo`처럼 `블록__요소` 형태로 이름 짓는 방식을 BEM이라고 함. 어느 영역의 무엇인지 이름만 보고 알 수 있음
-
-#### a 태그 기본 스타일 지우기
-```css
-a {
-    text-decoration: none;   /* 밑줄 제거 */
-    color: inherit;          /* 파란색/보라색 대신 부모 글자색 따라가기 */
-}
-```
-- `inherit` : 이 속성 값을 부모에게서 그대로 물려받으라는 뜻
-    - 상속값은 직접 지정값을 못 이기는데, `inherit`을 **직접 지정**하면 부모 값을 확실하게 가져올 수 있음
-- `href="#"` : 현재 페이지 맨 위로 이동. 링크 자리만 만들어둘 때 사용
-- `href=""` : 현재 페이지를 다시 불러옴
-- 수업 예제는 `color: black;`으로 고정했고, 내 실습은 `color: inherit;`으로 부모 색을 따르게 함. inherit을 쓰면 나중에 부모 색만 바꿔도 링크 색이 같이 바뀜
-
-### 2.8 Grid 미리보기
-- 2차원 레이아웃 시스템 : 행(row)과 열(column)을 동시에 제어
-- 화면 전체 구조(layout)를 만들기 위한 도구
-
-| 도구 | 역할 |
-| --- | --- |
-| position | 요소 하나의 위치 제어. 레이아웃용은 아님 |
-| Flexbox | 한 방향(1차원) 정렬에 최적 |
-| Grid | 페이지 구조 자체를 설계 (2차원) |
-
-- 이후 Bootstrap(미리 만들어진 CSS/JS UI 프레임워크)까지 이어짐
-
-### 2.9 핵심 요약
-- Normal Flow는 아무 설정 없을 때의 기본 배치로, Block은 세로로 쌓이고 Inline은 가로로 흐른다. 정렬과 간격 맞추기가 어려워 Flexbox가 필요하다.
-- Flexbox는 부모에 `display: flex`를 줘서 자식들을 한 방향(1차원)으로 배치하는 레이아웃 시스템이다.
-- `justify-content`는 주축, `align-items`는 교차축 정렬이며, `flex-direction`에 따라 주축이 바뀐다.
-- `gap`은 아이템 사이 간격을 직접 정하고, `flex: 1`은 남는 공간을 비율로 나눠 갖게 한다.
-- `min-height: 100vh` + `flex-direction: column` + `main { flex: 1; }`로 footer를 화면 아래에 붙일 수 있다.
-- 박스 안을 정가운데 정렬하려면 `display: flex` + `justify-content: center` + `align-items: center`를 쓴다.
-- position은 relative(원래 자리 유지), absolute(흐름에서 빠져 조상 기준), fixed(화면 기준 고정)로 요소를 옮기며, "부모 relative + 자식 absolute" 조합을 자주 쓴다.
-- 반응형 디자인은 유연한 레이아웃(Flex, Grid), 유연한 단위(%, vw, vh, rem), Media Query 세 가지로 만든다.
-- CSS에서 숫자에는 단위를 꼭 붙여야 하며, 단위가 없으면 그 줄 전체가 무시된다.
+- Git은 내 컴퓨터에서 버전을 관리하는 도구이고, GitHub는 Git 저장소를 올려 공유하고 협업하는 서비스다.
+- 파일은 Working Directory → Staging Area(add) → Repository(commit) 순서로 관리되고, push와 pull로 원격 저장소와 주고받는다.
+- 커밋은 push하기 전까지 내 컴퓨터에만 있다. `git remote -v`로 연결 상태를 확인하고, push는 브랜치 단위로 한다.
+- 브랜치는 독립적인 작업 공간이며, 협업 시 main, develop, feature, release, hotfix처럼 역할을 나눠 관리한다.
+- 분기가 없으면 Fast-forward(포인터 이동), 분기가 있으면 3-way merge(병합 커밋 생성)가 일어나고, 같은 줄을 다르게 수정하면 충돌을 직접 해결해야 한다.
+- fetch는 원격의 변경 사항을 확인만 하고, pull은 내 브랜치에 병합까지 한다.
+- 협업은 Issue → 브랜치 → push → Pull Request → 리뷰 → merge → pull 순서로 진행한다.
+- Clone은 내 컴퓨터로, Fork는 내 GitHub 계정으로 저장소를 복사하는 것이다.
+- 브랜치를 이동하면 `.git`에 저장된 버전으로 작업 폴더의 파일이 바뀌며, 커밋은 바뀐 파일만 새로 저장한다.
+- .gitignore는 추적하지 않을 파일을 지정하고, 이미 추적 중인 파일은 `git rm --cached`로 뺀다.
