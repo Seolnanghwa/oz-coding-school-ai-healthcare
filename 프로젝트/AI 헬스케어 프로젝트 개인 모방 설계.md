@@ -24,8 +24,10 @@ X-Ray 이미지로 폐렴 여부를 예측하는 백오피스 웹 서비스입�
 10. [프론트 연결과 앱 실행 화면](#10-프론트-연결과-앱-실행-화면)
 11. [Docker](#11-docker)
 12. [동시성 문제와 Redis](#12-동시성-문제와-redis)
-13. [요구사항과 다르게 결정한 부분](#13-요구사항과-다르게-결정한-부분)
-14. [프로젝트 과정 총정리](#14-프로젝트-과정-총정리)
+13. [AWS 배포](#13-aws-배포)
+14. [응용: LLM 건강 위험도 예측 API](#14-응용-llm-건강-위험도-예측-api)
+15. [요구사항과 다르게 결정한 부분](#15-요구사항과-다르게-결정한-부분)
+16. [프로젝트 과정 총정리](#16-프로젝트-과정-총정리)
 
 ---
 
@@ -695,7 +697,7 @@ from .ai_analysis_results import AIAnalysisResult
 
 | 대상 | 방식 | 이유 |
 |---|---|---|
-| 회원 | 삭제 표시 + 개인정보 즉시 삭제 | X-Ray를 누가 올렸는지 기록을 남기기 위해 (13장) |
+| 회원 | 삭제 표시 + 개인정보 즉시 삭제 | X-Ray를 누가 올렸는지 기록을 남기기 위해 (15장) |
 | 환자와 진료기록, X-Ray, AI 결과 | 영구 삭제 | 요구사항에 "영구 삭제"가 명시됨 (8장) |
 
 - FK 삭제 동작은 `RESTRICT`로 둡니다. 실수로 부모를 지워 자식이 함께 사라지는 일을 DB가 막고, 환자 삭제는 service가 자식부터 순서대로 지웁니다.
@@ -2597,7 +2599,547 @@ Redis Pub/Sub은 메시지를 저장해 두지 않습니다. 큐에 먼저 넣�
 
 ---
 
-## 13. 요구사항과 다르게 결정한 부분
+## 13. AWS 배포
+
+로컬에서 Docker Compose로 띄운 서비스를 AWS EC2 서버 한 대에 그대로 올리는 과정입니다. 이 장의 배포는 AI 모델을 FastAPI 안에서 불러오는 구조(nginx + fastapi + mysql)를 기준으로 하고, 12장의 Redis·워커 분리 구조는 다음 단계로 둡니다.
+
+### 배포에 쓰이는 도구
+
+```
+사용자 ──http──▶ Nginx(80) ──▶ Uvicorn(8000) ──▶ FastAPI ──▶ MySQL
+          └──────────── Docker Compose로 한 번에 실행 ────────────┘
+          └──────────────────── AWS EC2 (가상 서버) ──────────────────┘
+```
+
+| 도구 | 하는 일 | 이 프로젝트에서 |
+|---|---|---|
+| Nginx | 요청을 가장 먼저 받는 웹 서버. 리버스 프록시, HTTPS, 요청 크기 제한, 부하 분산, 정적 파일 응답 | `nginx` 컨테이너가 80번 포트로 받아 FastAPI로 넘김 |
+| Uvicorn | FastAPI를 실행하는 ASGI 서버 | `uvicorn app.main:app` |
+| Docker Compose | 여러 컨테이너를 파일 하나로 정의하고 한 번에 실행 | `docker-compose.prod.yml` |
+| AWS | 쓴 만큼 요금을 내는 클라우드 플랫폼 | 서버를 빌리는 곳 |
+| EC2 | AWS에서 빌리는 가상 서버 | t3.micro(Ubuntu) 1대 |
+
+**ASGI와 WSGI**
+
+Nginx는 파이썬 앱과 직접 대화하지 못해서 중간에 통역사가 필요합니다. 그 규칙이 ASGI이고, Uvicorn이 ASGI 서버입니다.
+
+| 구분 | WSGI | ASGI |
+|---|---|---|
+| 처리 방식 | 동기 | 비동기 |
+| 동작 | 요청 하나가 끝나야 다음 요청 처리 | 기다리는 동안 다른 요청 처리 |
+| 예 | Flask, Django(기본) | FastAPI |
+
+### 배포 순서
+
+| 단계 | 할 일 | 핵심 |
+|---|---|---|
+| 1 | AWS 계정 만들기 | 루트 계정에 MFA 설정, 리전은 서울(ap-northeast-2) |
+| 2 | EC2 인스턴스 생성 | AMI, 인스턴스 유형, 키 페어, 보안 그룹, 스토리지 |
+| 3 | 도커 엔진·컴포즈 설치 | SSH 접속 후 공식 저장소로 설치, Docker Hub 로그인 |
+| 4 | 스왑 메모리 설정 | RAM 1GiB를 디스크로 보충 |
+| 5 | 이미지 빌드·푸시 | 서버 CPU에 맞는 이미지를 Docker Hub에 올림 |
+| 6 | 배포 파일 작성·복사 | 서버용 compose, nginx 설정, 서버용 env를 scp로 복사 |
+| 7 | 서버 실행·테스트 | `docker compose up -d`, 외부 접속, 기능 테스트 |
+| 8 | 리소스 정리 | 과제가 끝나면 인스턴스와 키, 토큰 삭제 |
+
+### EC2 인스턴스 설정
+
+| 항목 | 값 | 이유 |
+|---|---|---|
+| AMI | Ubuntu Server 24.04 LTS | 기본값은 최신 버전. 설치 가이드와 자료가 24.04 기준이라 바꿈 |
+| 아키텍처 | 64비트(x86) | t3.micro가 x86. 이미지도 amd64로 만들어야 함 |
+| 인스턴스 유형 | t3.micro (2 vCPU, 1GiB) | 프리 티어 |
+| 키 페어 | RSA `.pem` 새로 생성 | SSH 접속용. 만들 때 딱 한 번만 내려받을 수 있음 |
+| 보안 그룹 | SSH 22는 내 IP만, HTTP 80은 전체 | 서버 관리는 나만, 웹 접속은 누구나. DB 3306은 열지 않음 |
+| 스토리지 | 30GiB gp3 | 기본 8GiB로는 이미지(약 2GB) + MySQL + 스왑 4GB가 부족 |
+
+```bash
+# 키 파일은 저장소 밖에 두고 나만 읽을 수 있게
+chmod 400 ~/aws-key/my-key.pem
+ssh -i ~/aws-key/my-key.pem ubuntu@<EC2_IP>
+```
+
+- 키 파일 권한이 넓으면 SSH가 `UNPROTECTED PRIVATE KEY FILE` 에러를 냅니다.
+- 처음 접속할 때 나오는 질문에는 `y`가 아니라 `yes`를 끝까지 입력합니다.
+- 접속 화면에 새 OS 버전 안내가 나와도 `do-release-upgrade`는 하지 않습니다. 설치한 것들이 꼬일 수 있습니다.
+- AWS 콘솔의 기본값(최신 AMI, SSH 전체 허용, 8GiB)은 과제에 맞지 않는 경우가 많아서 시작 전 요약 칸을 한 번 더 확인합니다.
+
+### 도커 설치와 Docker Hub 로그인
+
+```bash
+# 도커 공식 저장소를 등록하고 엔진 + compose 플러그인 설치
+sudo apt-get update && sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt-get update && sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo docker run hello-world        # 출력의 (amd64)로 서버 CPU도 확인
+
+# sudo 없이 docker 쓰기
+sudo usermod -aG docker ubuntu
+exit                               # 다시 접속해야 그룹 변경이 적용됨
+```
+
+- 다시 접속한 뒤 `docker ps`가 `sudo` 없이 되는지 확인합니다. 확인 전에 프롬프트가 `ubuntu@...`인지 보지 않으면 내 컴퓨터에서 명령을 치는 실수를 하기 쉽습니다.
+- EC2에서는 Docker Hub 비밀번호 대신 PAT(개인 액세스 토큰)로 로그인합니다. 만료일은 과제 기간(30일)으로, 권한은 필요한 만큼(Read & Write)만 줍니다.
+- 토큰은 만들 때 한 번만 보이고, 캡처·메모·깃·채팅 어디에도 남기지 않습니다.
+- 내 컴퓨터는 `docker login`의 웹 로그인으로 같은 계정에 로그인할 수 있습니다.
+
+### 스왑 메모리
+
+t3.micro는 RAM이 1GiB뿐인데 MySQL(약 400MB)과 torch + AI 모델(700MB 이상)을 함께 올려야 합니다. RAM이 가득 차면 OOM Killer가 컨테이너를 강제로 종료하므로, 디스크 일부를 메모리처럼 쓰는 스왑으로 버팁니다.
+
+```bash
+sudo fallocate -l 4G /swapfile      # 4GB 빈 파일 생성
+sudo chmod 600 /swapfile            # root만 접근
+sudo mkswap /swapfile               # 스왑 형식으로 준비
+sudo swapon /swapfile               # 스왑 켜기
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab   # 재부팅 후에도 유지
+free -h                             # Swap: 4.0Gi 확인
+```
+
+- 스왑은 서버가 죽지 않게 하는 안전장치일 뿐 RAM을 대신하지 못합니다. 디스크는 느려서 첫 AI 예측이 오래 걸릴 수 있습니다.
+- 실제 서비스라면 메모리가 큰 인스턴스를 씁니다.
+
+### 이미지 빌드와 푸시
+
+이미지는 빌드한 컴퓨터의 CPU 구조를 따라갑니다. M칩 맥(ARM)에서 그냥 빌드하면 x86 서버에서 `exec format error`로 실행되지 않습니다.
+
+```bash
+docker buildx build --platform linux/amd64 \
+  -f app/Dockerfile -t <DockerHub아이디>/oz-backoffice:latest --push .
+```
+
+| 옵션 | 뜻 |
+|---|---|
+| `--platform linux/amd64` | x86 서버용으로 빌드 (ARM 맥에서는 에뮬레이션이라 오래 걸림) |
+| `-f app/Dockerfile` | 11장의 Dockerfile 사용, 빌드 기준 폴더는 루트(`.`) |
+| `-t 아이디/저장소:태그` | Docker Hub에 올라갈 이름 |
+| `--push` | 빌드가 끝나면 바로 업로드 |
+
+- compose 파일에 `platform: linux/amd64`를 넣는 방법도 있지만, 로컬 개발까지 느려져서 빌드 명령에서만 지정합니다.
+- 공개 저장소에 올린 이미지는 직접 받아서 열어 보고 `.env`, 모델 파일, 키가 들어 있지 않은지 확인합니다.
+
+```bash
+docker buildx imagetools inspect <DockerHub아이디>/oz-backoffice:latest   # Platform: linux/amd64
+docker run --rm --entrypoint sh <DockerHub아이디>/oz-backoffice:latest -c 'ls -A /app; uname -m'
+```
+
+### 서버용 배포 파일
+
+| 파일 | 역할 | 커밋 |
+|---|---|---|
+| `docker-compose.prod.yml` | 서버에서 nginx + fastapi + mysql 실행 | O |
+| `nginx/default.conf` | 80번으로 받은 요청을 fastapi로 전달 | O |
+| `.prod.env` | 서버용 DB 비밀번호, SECRET_KEY | X (`.gitignore`) |
+
+**로컬 compose와 서버 compose의 차이**
+
+| 항목 | 로컬 | 서버 | 이유 |
+|---|---|---|---|
+| fastapi 이미지 | `build:` | `image: 아이디/oz-backoffice:latest` | Docker Hub에서 받아옴 |
+| `--reload` | 있음 | 없음 | 서버에서는 코드가 바뀌지 않음 |
+| fastapi 포트 `8000:8000` | 있음 | 없음 | 밖에서는 nginx로만 들어옴. 컨테이너끼리는 서비스 이름으로 통신 |
+| 코드 폴더 마운트 | 있음 | 없음 | 코드는 이미지 안에 있음 |
+| 모델 폴더 | 이미지 밖 | `./models:/app/worker/models` | `.dockerignore`로 뺀 모델을 서버 폴더에서 연결 |
+| 업로드 폴더 | 로컬 | `./media:/app/media` | 컨테이너를 다시 만들어도 사진·히트맵 유지 |
+| mysql 포트 `3306:3306` | 있음 | 없음 | DB는 외부에 열지 않음 |
+| `restart: unless-stopped` | 없음 | 세 서비스 모두 | 서버가 재부팅돼도 다시 켜짐 |
+| nginx | 없음 | 추가 | 서버의 유일한 입구 |
+
+```yaml
+  fastapi:
+    image: <DockerHub아이디>/oz-backoffice:latest
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./models:/app/worker/models
+      - ./media:/app/media
+    healthcheck:
+      # slim 이미지에는 curl이 없어서 파이썬으로 요청
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthcheck')"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 120s        # 처음 2분은 실패해도 세지 않음 (마이그레이션·모델 로딩)
+
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      fastapi:
+        condition: service_healthy
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+```
+
+```nginx
+upstream fastapi {
+    server fastapi:8000;              # compose 서비스 이름:포트
+}
+
+server {
+    listen 80;
+    client_max_body_size 10M;         # 기본 1MB면 X-Ray 업로드가 413
+
+    location / {
+        proxy_pass http://fastapi;    # upstream 이름 앞에도 http:// 필요
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;      # 느린 AI 예측에서 504 방지
+    }
+}
+```
+
+- 이 프로젝트는 FastAPI가 `/static`, `/media`를 직접 서빙하므로, nginx가 정적 파일을 응답하는 블록은 두지 않고 모든 요청을 FastAPI로 넘깁니다.
+- `.prod.env`의 `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `SECRET_KEY`는 예시 값을 쓰지 않고 서로 다른 랜덤 값으로 새로 만듭니다. 예시 파일은 공개되어 있어서 누구나 값을 알 수 있습니다.
+- DB 비밀번호는 MySQL을 처음 켜기 전에 정합니다. 한 번 띄우면 볼륨에 저장된 비밀번호가 계속 쓰입니다.
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # 랜덤 값 생성
+
+# 문법 검사 (비밀번호가 출력되지 않게 --quiet)
+docker compose -f docker-compose.prod.yml --env-file .prod.env config --quiet && echo OK
+docker run --rm -v "$PWD/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
+  --add-host fastapi:127.0.0.1 nginx:stable-alpine nginx -t
+```
+
+**서버로 복사**
+
+```bash
+ssh -i my-key.pem ubuntu@<EC2_IP> "mkdir -p ~/ai_project/nginx ~/ai_project/models"
+scp -i my-key.pem docker-compose.prod.yml ubuntu@<EC2_IP>:~/ai_project/docker-compose.yml
+scp -i my-key.pem .prod.env               ubuntu@<EC2_IP>:~/ai_project/.env
+scp -i my-key.pem nginx/default.conf      ubuntu@<EC2_IP>:~/ai_project/nginx/default.conf
+scp -i my-key.pem worker/models/*.pt      ubuntu@<EC2_IP>:~/ai_project/models/
+```
+
+```
+~/ai_project/
+├── docker-compose.yml   ← docker-compose.prod.yml
+├── .env                 ← .prod.env (chmod 600)
+├── nginx/default.conf
+├── models/              ← AI 모델 .pt
+└── media/               ← 업로드 사진·히트맵 (자동 생성)
+```
+
+- 서버에서는 이름을 `docker-compose.yml`, `.env`로 바꿔 두어 `docker compose up`만 치면 되게 합니다.
+- 복사한 뒤 양쪽 파일의 `md5sum`을 비교해 내용이 같은지 확인합니다.
+
+**막혔던 부분**
+
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| `dependency cycle detected: nginx -> nginx` | nginx의 `depends_on`에 자기 자신을 씀 | 기다릴 대상을 fastapi로 |
+| nginx 설정이 적용되지 않음 | 볼륨에 컨테이너 경로만 써서 빈 볼륨이 생김 | `서버경로:컨테이너경로` 형식 |
+| `required variable DB_PASSWORD is missing a value` | env 파일을 다른 예시로 덮어써서 키가 사라짐 | 프로젝트에 필요한 키로 다시 정리 |
+| `invalid URL prefix` | `proxy_pass fastapi;` | `proxy_pass http://fastapi;` |
+
+### 서버 실행과 확인
+
+```bash
+cd ~/ai_project
+docker compose up -d
+docker ps -a
+```
+
+처음 실행하면 fastapi가 unhealthy로 판정되고 nginx가 켜지지 않을 수 있습니다. 로그를 보면 고장이 아니라 준비 시간이 부족한 것입니다.
+
+```bash
+docker logs --tail 40 ai_project-fastapi-1
+```
+
+| 순서 | 일어난 일 |
+|---|---|
+| 1 | 빈 DB에 alembic 마이그레이션 적용 |
+| 2 | AI 모델 불러오기 (작은 서버 + 스왑이라 오래 걸림) |
+| 3 | healthcheck가 약 15초 만에 unhealthy로 판정 |
+| 4 | compose가 nginx를 켜지 않고 멈춤 |
+| 5 | 잠시 뒤 fastapi는 준비를 마치고 healthy가 됨 |
+
+- 다시 `docker compose up -d`를 하면 nginx도 켜집니다.
+- 근본 해결은 healthcheck에 `start_period: 120s`를 넣어 준비 시간을 기다려 주는 것입니다.
+- `unhealthy`가 나오면 고치기 전에 `docker logs`부터 확인합니다.
+
+**외부 접속 확인 (내 컴퓨터에서)**
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" http://<EC2_IP>/
+curl -sI http://<EC2_IP>/ | grep Server      # Server: nginx
+```
+
+| 확인 | 기대 결과 |
+|---|---|
+| `/` 홈, `/docs`, `/healthcheck` | 200 |
+| 응답 헤더 `Server` | `nginx` (nginx를 거쳐 들어옴) |
+| DB 포트 3306 | 접속 안 됨 |
+| `free -h` | 스왑 사용량이 0보다 큼 (스왑이 없었으면 OOM) |
+
+- 첫 가입 계정은 승인 대기라서 서버 DB에서 직접 관리자로 바꿉니다. 그 뒤 가입자는 화면의 회원 관리에서 승인합니다.
+
+```bash
+docker compose exec mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" \
+  -e "UPDATE users SET role=\"ADMIN\" WHERE email=\"가입한이메일\";"'
+```
+
+### 배포 후 기능 테스트
+
+8장과 9장의 통합 테스트 시나리오를 배포 주소에서 다시 실행합니다.
+
+| 기능 | 확인 내용 |
+|---|---|
+| 회원가입·로그인 | 가입 완료 알림, 관리자 승인 후 로그인 |
+| 회원 관리 (관리자) | 회원 목록, 권한 변경, 부서 필터 |
+| 환자 등록 | 등록 성공, 이름 길이 검증 메시지 |
+| 환자 목록·검색 | 이름 검색, 성별 필터 |
+| 환자 수정·삭제 | 전화번호 수정, 삭제 후 목록에서 사라짐 |
+| 진료기록 등록 | X-Ray 미리보기, 차트 번호 자동 발급 (`CH-YYYYMMDD-0001`) |
+| AI 예측 | 예측 완료 메시지, 결과와 확률, 히트맵, 모델 이름 |
+
+- 작은 서버에서는 AI 예측을 한 번에 한 명씩 하는 것이 안전합니다. 여러 명이 동시에 쓰려면 12장의 큐·워커 구조가 필요합니다.
+- HTTPS를 설정하지 않았으면 `http://`로만 접속되므로 테스트용 계정만 씁니다.
+
+### 제출 양식
+
+| 항목 | 내용 |
+|---|---|
+| 배포 주소 | `http://<EC2_IP>/` |
+| 서버 정보 | 리전, OS, 인스턴스 유형, 스왑 크기, 외부에 열린 포트 |
+| 구성 | nginx, fastapi(이미지 이름), mysql, 배포 파일 이름 |
+| 컨테이너 실행 확인 | `docker compose up -d && docker ps -a` 결과 (세 컨테이너 Running/Healthy, 열린 포트는 80 하나) |
+| 기능 테스트 결과 | 위 표의 기능별 확인 내용과 결과 |
+| 기능 테스트 화면 | 기능별 캡처 (개인정보와 실제 X-Ray는 가림) |
+
+### 리소스 정리
+
+AWS는 켜 둔 만큼 요금이 나가므로 과제가 끝나면 반드시 정리합니다.
+
+- [ ] 최종 캡처와 테스트 결과 문서화 (정리하면 다시 볼 수 없음)
+- [ ] EC2 인스턴스 종료(Terminate)
+- [ ] EBS 볼륨이 남아 있지 않은지 확인
+- [ ] 탄력적 IP를 할당했다면 해제
+- [ ] 키 페어, 보안 그룹 삭제
+- [ ] Docker Hub PAT 토큰 삭제
+- [ ] 결제 대시보드에서 예상 요금 확인
+
+### 주의할 점
+
+- `.pem` 키, 서버용 env, Docker Hub 토큰, AWS 비밀번호와 액세스 키는 절대 커밋하지 않습니다.
+- 로컬 compose는 "코드 수정 즉시 반영", 서버 compose는 "안정적인 실행과 최소한의 포트 공개"가 목표라서 내용이 다릅니다.
+- 가이드 예시가 다른 구조(Redis, 워커 분리, nginx 정적 파일)를 기준으로 하면 프로젝트에 맞는 부분만 가져옵니다.
+- 외부에 열린 포트를 nginx 80번 하나로 줄이면 공격받을 수 있는 입구도 줄어듭니다.
+
+---
+
+## 14. 응용: LLM 건강 위험도 예측 API
+
+X-Ray 이미지 모델 대신 LLM(OpenAI)을 써서, 사용자의 건강 정보로 당뇨·고혈압 위험도를 예측하는 작은 API입니다. 지금까지 쓴 인증, 비동기 DB, 응답 스키마를 그대로 쓰고, 외부 AI API를 부르는 방법이 새로 들어갑니다.
+
+### 기능과 API
+
+| Method | Path | 설명 | 인증 |
+|---|---|---|---|
+| POST | `/users` | 회원가입 | - |
+| POST | `/users/login` | 로그인, JWT 발급 | - |
+| POST | `/health-profiles` | 건강 프로필 생성 (회원당 1개) | Bearer 토큰 |
+| POST | `/predictions` | 당뇨·고혈압 위험도 예측 (24시간에 1번) | Bearer 토큰 |
+
+기술 스택은 FastAPI, SQLAlchemy 2(async), SQLite(aiosqlite), Pydantic, bcrypt, PyJWT, OpenAI입니다.
+
+### 전체 흐름
+
+```
+[건강 프로필] 토큰 → user_id → 이미 있으면 409 → 저장 → 201
+[위험도 예측] 토큰 → user_id
+            → 프로필 조회 (없으면 404)
+            → 24시간 안의 예측 조회 (있으면 409)
+            → OpenAI 호출 (당뇨·고혈압 확률)
+            → 예측 결과 저장 → 201
+```
+
+```
+risk_predict/
+├── main.py
+├── user/
+│   ├── model.py         # User, UserHealthProfile
+│   ├── response.py
+│   └── router.py        # 회원가입, 로그인, 건강 프로필
+└── prediction/
+    ├── model.py         # HealthRiskPrediction
+    ├── response.py
+    ├── llm.py           # OpenAI 호출
+    └── router.py        # POST /predictions
+```
+
+### 건강 프로필 저장
+
+```python
+# 회원당 1개: 이미 있으면 409
+stmt = select(UserHealthProfile).where(UserHealthProfile.user_id == user_id)
+if (await session.execute(stmt)).scalar():
+    raise HTTPException(status_code=409, detail="이미 건강 프로필이 존재합니다.")
+
+profile = UserHealthProfile(user_id=user_id, **body.model_dump())
+session.add(profile)
+await session.commit()
+await session.refresh(profile)
+return profile
+```
+
+- `user_id`는 본문이 아니라 토큰에서 꺼냅니다. 다른 사람 이름으로 저장하는 것을 막습니다.
+- `**body.model_dump()`는 `age=30, height_cm=170.0, ...`을 하나씩 적은 것과 같습니다. 요청 필드 이름과 모델 컬럼 이름이 같아야 쓸 수 있습니다.
+- 응답 스키마에 `ConfigDict(from_attributes=True)`가 있어야 ORM 객체를 응답으로 바꿀 수 있습니다.
+
+### 예측 결과 테이블
+
+```python
+class HealthRiskPrediction(Base):
+    __tablename__ = "health_risk_prediction"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"))   # unique 없음, 1:N
+    diabetes_probability: Mapped[float]
+    hypertension_probability: Mapped[float]
+    model_version: Mapped[str] = mapped_column(String(50))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+```
+
+| 비교 | 건강 프로필 | 예측 결과 |
+|---|---|---|
+| 회원당 개수 | 1개 (`unique=True`) | 여러 개 |
+| 의미 | 현재 상태 | 예측할 때마다 쌓이는 이력 |
+
+- 같은 입력이라도 모델마다 확률이 다르게 나옵니다. 결과를 비교하거나 이상한 값을 추적하려면 어떤 모델이 낸 값인지 `model_version`으로 남깁니다. X-Ray 예측에서 `ai_model`을 남긴 것과 같은 이유입니다.
+
+### OpenAI 구조화된 출력
+
+```python
+client = AsyncOpenAI(api_key=settings.openai_api_key)   # 키는 .env에서만
+
+class RiskPredictionResult(BaseModel):
+    diabetes_probability: float = Field(..., ge=0, le=1, description="당뇨 위험도")
+    hypertension_probability: float = Field(..., ge=0, le=1, description="고혈압 위험도")
+
+async def predict_health_risk(profile, model_version: str) -> RiskPredictionResult:
+    prompt = f"""
+    다음 건강 정보로 당뇨와 고혈압 위험도를 0과 1 사이 값으로 계산하라.
+    age: {profile.age}
+    height_cm: {profile.height_cm}
+    ...
+    """
+    response = await client.responses.parse(
+        model=model_version,
+        input=prompt,
+        text_format=RiskPredictionResult,   # 이 형식으로만 답하게 함
+    )
+    return response.output_parsed
+```
+
+- 구조화된 출력을 쓰면 "당뇨 위험은 약 6%입니다" 같은 문장 대신 정해진 필드로 답을 받습니다. 문자열을 잘라 숫자를 꺼낼 필요가 없습니다.
+- `description`은 모델에게 필드의 뜻을 알려 주는 힌트로도 쓰입니다.
+- `ge=0, le=1`로 확률 범위를 한 번 더 검사합니다.
+- API 키는 코드에 적지 않고 설정 파일이 `.env`에서 읽은 값을 씁니다.
+
+### async def와 def 고르기
+
+| 코드 | 선택 | 이유 |
+|---|---|---|
+| OpenAI 호출 | `async def` + `await` | 응답을 몇 초 기다리는 I/O. 기다리는 동안 다른 요청을 처리 |
+| BMI 계산 같은 순수 계산 | `def` | 기다릴 것이 없어서 async를 붙여도 빨라지지 않음 |
+| `HealthRiskPrediction(...)` 객체 생성 | `await` 없음 | 파이썬 객체를 만들 뿐 DB와 통신하지 않음 |
+| `commit`, `refresh`, `execute` | `await` | DB와 실제로 주고받는 작업 |
+
+기준은 하나입니다. 안에서 `await`할 일이 있으면 `async def`, 없으면 `def`입니다. 12장에서 정리한 비동기를 쓰는 조건과 같은 이야기입니다.
+
+### 위험도 예측 API
+
+```python
+@router.post("/predictions", status_code=201, response_model=HealthRiskPredictionResponse)
+async def predict_health_risk_handler(
+    model_version: Literal["gpt-5-mini", "gpt-6-luna"] = Body("gpt-5-mini", embed=True),
+    session: AsyncSession = Depends(get_session),
+    user_id: int = Depends(verify_user),
+):
+    profile = ...   # 없으면 404
+
+    # 비싼 LLM 호출 전에 싼 검사(DB 조회)부터
+    before_24h = datetime.now(timezone.utc) - timedelta(hours=24)
+    stmt = select(HealthRiskPrediction).where(
+        HealthRiskPrediction.user_id == user_id,
+        HealthRiskPrediction.created_at >= before_24h,
+    )
+    if (await session.execute(stmt)).scalar():
+        raise HTTPException(status_code=409, detail="24시간 내에 예측한 결과가 존재합니다.")
+
+    result = await predict_health_risk(profile=profile, model_version=model_version)
+
+    prediction = HealthRiskPrediction(
+        user_id=user_id,
+        diabetes_probability=result.diabetes_probability,
+        hypertension_probability=result.hypertension_probability,
+        model_version=model_version,
+    )
+    session.add(prediction)
+    await session.commit()
+    await session.refresh(prediction)   # DB가 채운 id, created_at 읽기
+    return prediction
+```
+
+- 프로필이 그대로면 몇 번을 물어도 같은 질문인데, OpenAI는 부를 때마다 요금이 나갑니다. 그래서 하루 안의 재요청은 LLM을 부르기 전에 409로 막습니다. X-Ray 예측에서 저장된 결과를 재사용한 것과 같은 생각입니다.
+
+| 코드 | 보내야 하는 본문 |
+|---|---|
+| `Body("gpt-5-mini")` | `"gpt-5-mini"` (문자열 하나) |
+| `Body("gpt-5-mini", embed=True)` | `{"model_version": "gpt-5-mini"}` |
+
+- 본문 값이 하나뿐이면 FastAPI는 그 값을 그대로 받습니다. `embed=True`를 주면 파라미터 이름을 키로 한 JSON으로 감싸서, 나중에 필드가 늘어도 형태가 같습니다.
+- `Literal[...]`은 정한 값만 허용합니다. Swagger에서 드롭다운으로 보이고, 다른 값이면 422입니다.
+
+### Swagger로 확인
+
+1. `POST /users/login`으로 `access_token`을 받는다.
+2. 오른쪽 위 Authorize에 토큰을 넣는다.
+3. 프로필이 없으면 `POST /health-profiles`로 먼저 만든다.
+4. `POST /predictions`에 `{"model_version": "gpt-5-mini"}`를 보내면 201.
+5. 한 번 더 보내면 409 "24시간 내에 예측한 결과가 존재합니다."
+
+```json
+{
+  "id": 1,
+  "user_id": 1,
+  "diabetes_probability": 0.06,
+  "hypertension_probability": 0.1,
+  "model_version": "gpt-5-mini",
+  "created_at": "2026-11-05T05:36:58"
+}
+```
+
+### 막혔던 부분
+
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| 서버 reload 실패 | `responses_model` 오타 | `response_model` |
+| `no such column: user_health_profile.model_version` | 컬럼을 프로필 모델에 넣음. `create_all`은 이미 있는 테이블을 고치지 않음 | 예측 모델로 옮기고 테이블을 다시 생성 |
+| `SyntaxError` | `Body(...)` 뒤 쉼표 누락 | 쉼표 추가 |
+| `unexpected keyword argument 'imput'` | 인자 이름 오타 | `input` |
+| `TypeError` (객체를 await) | `await HealthRiskPrediction(...)` | 객체 생성에서 `await` 빼기 |
+| 프로필이 있는데 404 | 지운 계정의 옛날 토큰으로 Authorize. JWT는 서명과 만료만 검사해서 통과됨 | 다시 로그인해 새 토큰 사용. `verify_user`에서 사용자가 DB에 있는지까지 확인하면 401로 원인이 바로 보임 |
+
+### 정리
+
+- `user_id`는 토큰에서 꺼내고, 나머지 필드는 `model_dump()`와 `**`로 한 번에 넣는다.
+- 프로필은 회원당 1개(현재 상태), 예측은 여러 개(이력)이며 `model_version`을 함께 남긴다.
+- `responses.parse(text_format=...)`로 LLM 답을 정해진 필드로 받는다.
+- `await`할 일이 있으면 `async def`, 객체 생성에는 `await`를 붙이지 않는다.
+- 비싼 호출 앞에 싼 중복 검사를 먼저 둔다.
+
+---
+
+## 15. 요구사항과 다르게 결정한 부분
 
 | 항목 | 요구사항 | 결정 | 이유 |
 |---|---|---|---|
@@ -2618,7 +3160,7 @@ Redis Pub/Sub은 메시지를 저장해 두지 않습니다. 큐에 먼저 넣�
 
 ---
 
-## 14. 프로젝트 과정 총정리
+## 16. 프로젝트 과정 총정리
 
 마지막 과제(Final Step)는 지금까지의 과정을 단계별로 정리해 README.md에 쓰고 `main`에 병합하는 것입니다. 이 장은 README에 그대로 옮길 수 있게 단계별로 요약한 것입니다.
 
@@ -2627,7 +3169,7 @@ Redis Pub/Sub은 메시지를 저장해 두지 않습니다. 큐에 먼저 넣�
 | 번호 | 단계 | 이 문서 | 산출물 |
 |---|---|---|---|
 | 1 | Team Rule 정의 | 1장 | `docs/day01_team_rules.md` |
-| 2 | 사용자 요구사항 정의 | 6~9장의 요구사항 ID, 13장 | API 설계 문서의 요구사항 ID 표 |
+| 2 | 사용자 요구사항 정의 | 6~9장의 요구사항 ID, 15장 | API 설계 문서의 요구사항 ID 표 |
 | 3 | API 명세서 작성 | 6~9장 | User, 환자·진료기록, AI 예측 API 설계 문서 |
 | 4 | Git & GitHub 브랜치 전략 | 2장, 3장 | `docs/day02_git_branch_전략.md` |
 | 5 | 프로젝트 세팅 | 4장, 5장 | 프로젝트 구조 정리, DB 마이그레이션 |
@@ -2635,7 +3177,9 @@ Redis Pub/Sub은 메시지를 저장해 두지 않습니다. 큐에 먼저 넣�
 | 7 | 아키텍처 설계와 화면 연결 | 4장, 10장 | 레이어드 아키텍처, 앱 실행 화면 |
 | 8 | 도커 인프라 파일 작성 | 11장 | `app/Dockerfile`, `.dockerignore`, `docker-compose.yml` |
 | 9 | 동시성 문제 해결 설계 | 12장 | Redis 큐·워커 아키텍처 설계 |
-| 10 | QA | 7~9장의 테스트, 8장 통합 테스트 시나리오 | 통합 테스트 시나리오와 결과 |
+| 10 | AWS 배포 | 13장 | `docker-compose.prod.yml`, `nginx/default.conf`, 배포 주소 |
+| 11 | 응용 (LLM 예측 API) | 14장 | 건강 위험도 예측 API |
+| 12 | QA | 7~9장의 테스트, 8장 통합 테스트 시나리오 | 통합 테스트 시나리오와 결과 |
 
 ### 단계별로 한 일
 
@@ -2699,7 +3243,19 @@ Redis Pub/Sub은 메시지를 저장해 두지 않습니다. 큐에 먼저 넣�
 - `SET NX EX` 락으로 같은 진료기록의 중복 추론을 막고, `task_id`로 요청과 결과를 짝지었다.
 - LLM처럼 결과가 조금씩 나오는 경우는 Pub/Sub과 `StreamingResponse`로 토큰을 바로 흘려보내는 방식을 익혔다.
 
-**10. QA**
+**10. AWS 배포**
+
+- EC2(t3.micro) 한 대에 Docker Compose로 nginx, fastapi, mysql을 띄웠다. 외부에 열린 포트는 nginx 80번 하나다.
+- RAM이 1GiB라 스왑 4GB를 설정했고, ARM 맥에서는 `--platform linux/amd64`로 이미지를 빌드해 Docker Hub에 올렸다.
+- 첫 실행의 unhealthy는 준비 시간 부족이 원인이라 healthcheck에 `start_period`를 넣었다.
+- 배포 주소에서 통합 테스트 시나리오를 다시 실행해 모든 기능을 확인했다.
+
+**11. 응용 (LLM 예측 API)**
+
+- OpenAI 구조화된 출력으로 당뇨·고혈압 위험도를 받는 API를 만들었다.
+- 비싼 LLM 호출 앞에 24시간 중복 검사를 두어 요금을 아꼈다.
+
+**12. QA**
 
 - 단계마다 Swagger 확인, pytest 자동 테스트, 프론트 화면 통합 테스트 시나리오를 만들어 확인했다.
 - 통합 테스트에서 찾은 문제(필드 이름 불일치, 탈퇴 후 로그아웃 반복, 9시간 차이 나는 시각, 브라우저 캐시)를 고쳤다.
