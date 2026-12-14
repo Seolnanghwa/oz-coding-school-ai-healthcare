@@ -2,5 +2,11 @@
 
 ## 과제 목록
 
+### GitHub
+
 - [Git과 GitHub](GitHub/git과_github.md)
-- [GitHub 원격 저장소와 CSS 레이아웃](GitHub/GitHub%20원격%20저장소와%20CSS%20레이아웃.md)
+
+### HTML_CSS
+
+- Day1 : [HTML 태그와 CSS 기초](HTML_CSS/Day1/HTML%20태그와%20CSS%20기초.md)
+- Day2 : [GitHub 원격 저장소와 CSS 레이아웃](HTML_CSS/Day2/GitHub%20원격%20저장소와%20CSS%20레이아웃.md)
