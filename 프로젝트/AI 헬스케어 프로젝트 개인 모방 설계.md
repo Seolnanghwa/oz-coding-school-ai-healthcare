@@ -1072,6 +1072,163 @@ worker/
 
 - 본인 권한 변경을 막아, 마지막 어드민이 실수로 권한을 내려 관리자가 사라지는 일을 막습니다.
 
+### 진행 순서
+
+**1. 설계 문서 만들기**
+
+1. `docs/user-api-template_YYMMDD` 브랜치에서 설계 문서의 뼈대(공통 사항, API 10개 제목과 빈 표)를 먼저 만들어 `develop`에 merge합니다.
+2. 뼈대가 들어간 `develop`을 받아 API별로 내용을 채웁니다. 작성 전에 공통 사항(필드 이름, 값 표기, 에러 형식)을 먼저 확인합니다.
+3. 채운 문서를 PR로 `develop`에 merge합니다.
+
+**2. 공통 코드(뼈대) 만들기**
+
+`feature/user-api-base_YYMMDD` 브랜치에서 모든 API가 함께 쓰는 코드를 먼저 만들어 merge합니다.
+
+| 파일 | 내용 |
+|---|---|
+| `app/models/enums.py` | 권한, 부서, 성별 값 (명세서와 같은 소문자) |
+| `app/core/config.py` | `SECRET_KEY`, `REFRESH_SECRET_KEY`, `JWT_ALGORITHM`, 만료 시간 |
+| `app/core/security.py` | 비밀번호 해싱, 토큰 발급·해석, 리프레시 쿠키 함수 |
+| `app/core/dependencies.py` | `CurrentUser`, `StaffUser`, `AdminUser`, `DBSession` |
+| `app/schemas/users.py` | 공통 검증 타입, `UserResponse`, `TokenResponse`, `MessageResponse` |
+| `app/apis/users.py`, `app/apis/admin.py` | 빈 라우터 파일 |
+| `app/main.py` | 라우터 등록 (`catch_all`보다 위) |
+| `.env.example` | `SECRET_KEY`, `REFRESH_SECRET_KEY` 항목 (값은 비워 둠) |
+
+**3. API를 기능별로 나눠 만들기**
+
+| 브랜치 | API |
+|---|---|
+| `feature/user-auth_YYMMDD` | 회원가입, 로그인, 토큰 재발급, 로그아웃 |
+| `feature/user-mypage_YYMMDD` | 내 정보 조회·수정, 비밀번호 변경, 회원 탈퇴 |
+| `feature/user-admin_YYMMDD` | 회원 목록 조회(검색 조건 포함), 회원 권한 변경 |
+
+**4. 통합 테스트 후 `develop → main` PR로 반영합니다.**
+
+### 작업 전 준비
+
+```bash
+git switch develop
+git pull origin develop
+uv add "pwdlib[argon2]" pyjwt       # 처음 추가할 때만. 받는 쪽은 uv sync
+uv sync
+
+# JWT 비밀키 만들기: 두 번 실행해서 각각 .env에 넣기
+uv run python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+```
+# .env
+SECRET_KEY=첫 번째로 나온 값
+REFRESH_SECRET_KEY=두 번째로 나온 값
+```
+
+- 비밀키는 `.env`에만 넣고 커밋하지 않습니다. 액세스 토큰과 리프레시 토큰의 키를 따로 두면, 한쪽 토큰을 다른 자리에 넣어도 서명 검증에서 걸러집니다.
+
+### 공통 코드
+
+**`app/core/security.py`**
+
+| 함수 | 역할 |
+|---|---|
+| `hash_password`, `verify_password` | `pwdlib`의 Argon2로 비밀번호 해싱, 확인 |
+| `create_access_token`, `create_refresh_token` | `pyjwt`로 토큰 발급 (액세스 30분, 리프레시 7일). 페이로드는 `sub`(user_id), `type`, `exp` |
+| `decode_token` | 서명 오류, 만료, 토큰 종류 불일치를 모두 `None`으로 돌려줌 |
+| `set_refresh_cookie`, `delete_refresh_cookie` | 리프레시 쿠키 심기, 지우기. 쿠키 이름과 `path`를 한 곳에서 관리해 로그인·재발급·로그아웃·탈퇴가 어긋나지 않게 함 |
+
+**`app/core/dependencies.py`**
+
+```python
+CurrentUser = Annotated[User, Depends(get_current_user)]
+StaffUser = Annotated[User, Depends(get_current_staff)]
+AdminUser = Annotated[User, Depends(get_current_admin)]
+DBSession = Annotated[AsyncSession, Depends(async_get_db)]
+
+
+@admin_router.get("/users")
+async def get_users(admin: AdminUser, db: DBSession):
+    ...
+```
+
+- `OAuth2PasswordBearer(tokenUrl="/api/v1/users/login")`로 만들어 Swagger의 Authorize 버튼과 연결됩니다.
+- `Annotated`로 만든 의존성은 타입 자리에 바로 씁니다. `Depends(AdminUser)`처럼 한 번 더 감싸면 관리자 확인을 건너뛰고 엉뚱한 파라미터를 요구합니다.
+
+**repository 조회 규칙**
+
+- 일반 조회는 탈퇴 회원(`is_deleted = True`)을 뺍니다.
+- 이메일·휴대폰 번호 중복 확인은 탈퇴 회원까지 포함합니다. DB에 `unique`가 걸려 있어서 빼면 저장할 때 에러가 납니다. 탈퇴할 때 이메일과 번호를 `deleted_<id>`로 바꾸므로 같은 정보로 다시 가입할 수 있습니다.
+
+### 테스트
+
+**Swagger 단위 확인**
+
+| 테스트 | 결과 |
+|---|---|
+| 정상 회원가입 | 201, 권한 `pending`, 응답에 비밀번호 없음 |
+| 이메일 중복 / 휴대폰 번호 중복 | 409 / 409 |
+| 이메일·비밀번호·이름·휴대폰·부서·성별 형식 위반 | 모두 422 |
+| DB 저장값 | 비밀번호가 `$argon2id$...`로 해싱되어 저장 |
+| 리프레시 토큰을 액세스 자리에 넣음 | 401 |
+| 토큰 없음 / 위조 토큰 | 401 / 401 |
+| 대기자로 스태프·어드민 전용 API | 403 / 403 |
+| 탈퇴한 회원의 토큰 / 비활성 회원의 토큰 | 401 / 403 |
+| 토큰 재발급: 정상 쿠키 / 쿠키 없음 / 액세스 토큰을 쿠키에 | 200 / 401 / 401 |
+| 권한 변경: 본인 / 없는 회원 / 없는 권한 값 | 400 / 404 / 422 |
+
+**pytest 자동 테스트 (`tests/test_user_login_logout.py`)**
+
+- 로그인 실패 경우(없는 이메일, 틀린 비밀번호, 비활성 회원)를 매번 Swagger로 확인하지 않도록 자동 테스트로 만듭니다.
+- DB 대신 `AsyncMock`으로 repository를 바꿔 끼워 service만 테스트합니다.
+- `uv add --dev pytest pytest-asyncio`로 추가하고, `pyproject.toml`에 `pythonpath = ["."]`를 넣어야 `uv run pytest`에서 `No module named 'app'` 에러가 나지 않습니다.
+
+**프론트 통합 테스트 (`/` 화면)**
+
+| 화면 | 테스트 | 기대 결과 |
+|---|---|---|
+| 회원가입 | 가입 후 로그인 | 대기자라 "관리자의 승인을 기다리는 중입니다." 화면 |
+| 회원 관리 | 이름·이메일 검색, 부서 필터 | 조건에 맞는 회원만 표시, 탈퇴 회원 제외 |
+| 회원 관리 | 권한 변경, 내 계정 권한 | 변경 반영 / 내 계정은 드롭다운 잠김 |
+| 마이페이지 | 부서 수정 | 상단 표시까지 반영 |
+| 마이페이지 | 비밀번호 변경 후 새 비밀번호로 로그인 | 성공 |
+| 마이페이지 | 회원 탈퇴 | DB에 `is_deleted = True`, 이메일 `deleted_<id>@deleted.local` |
+| Swagger | 로그인 → 재발급 → 로그아웃 → 재발급 | 200 → 200 → 200 → 401 |
+
+### 통합 테스트에서 찾기 쉬운 문제
+
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| 비밀번호 변경 시 "필수 입력 항목입니다." | 프론트(`static/pages.js`)는 `current_password`로 보내는데 서버는 `old_password`를 기다림 (422) | 서버 스키마와 설계 문서를 프론트에 맞춰 `current_password`로 통일 |
+| 회원 탈퇴 후 화면이 멈춤 | 탈퇴 후 프론트가 로그아웃을 부르는데, 로그아웃이 로그인 확인을 요구해 401 → 재발급 실패 → 다시 로그아웃을 무한 반복 | 로그아웃에서 로그인 확인을 뺌 (쿠키만 지우는 동작이라 안전) |
+| 회원 목록, 권한 변경이 500 | `Depends(AdminUser)`로 의존성을 한 번 더 감쌈 | `admin: AdminUser`로 타입 자리에 바로 씀 |
+| 권한 변경이 500 | service 함수 끝에 `return`이 빠져 `None`이 돌아가고, 다음 줄 `model_validate`에서 에러 | 수정한 회원을 `return` |
+| 실패할 때만 500 | `status.HTTP_401_CONFLICT`처럼 숫자와 이름이 안 맞는 상태 코드는 없어서 `AttributeError` | 401 `UNAUTHORIZED`, 403 `FORBIDDEN`, 409 `CONFLICT`처럼 짝을 맞춤. 실패 경우까지 테스트해야 드러남 |
+
+### 프론트 수정 (요구사항에 맞추기)
+
+| 항목 | 템플릿 동작 | 요구사항 | 수정 |
+|---|---|---|---|
+| 대기자 마이페이지 | 대기자를 비로그인처럼 처리해 마이페이지까지 막음 | 대기자는 "마이페이지 외" 접근 불가 (REQ-USER-005) | `static/app.js`에 `pendingAllowedPaths = [...publicPaths, '/my-page']`를 따로 만들어 대기자에게 마이페이지만 허용 |
+| 비밀번호 보기 | 항상 가려져 있음 | 보기 아이콘을 누를 때만 확인 (NFR-USER-002) | `utils.togglePassword(button)`로 입력칸 `type`을 `password` ↔ `text`로 바꾸고, 로그인·회원가입·마이페이지 비밀번호 칸 4곳에 눈 모양 버튼 추가 |
+
+- `publicPaths`는 그대로 두어 비로그인 사용자는 여전히 마이페이지에 못 들어갑니다.
+- 요구사항과 템플릿 동작이 다르면 혼자 정하지 않고 강사·조교에게 확인한 뒤 고치고, 확인한 내용을 문서에 남깁니다.
+
+### 진행하며 알게 된 점
+
+- 설계 문서만 보고 만들면 프론트와 어긋날 수 있습니다. API 주소(`static/apis.js`)뿐 아니라 실제로 보내는 데이터(`static/pages.js`)까지 확인합니다. Swagger 테스트로는 잡히지 않고 프론트 통합 테스트에서만 드러납니다.
+- 내 컴퓨터의 파이썬이 3.14라 돌아가도, 프로젝트 설정은 `>=3.13`이라 3.13 환경에서는 서버가 안 켜질 수 있습니다. import를 빠뜨린 타입 힌트가 대표적입니다.
+- PR을 올리기 전에 최신 `develop`을 내 브랜치에 merge하면 충돌을 미리 풀 수 있습니다. 오래된 브랜치에서 충돌이 크면 최신 `develop` 위에서 새 PR을 만들고 이전 PR은 닫습니다.
+- 파일 끝에 줄바꿈이 없으면, 다음 사람이 아래에 코드를 추가할 때 원래 마지막 줄까지 바뀐 것처럼 diff에 나옵니다.
+- 기능(`feat`)과 코드 정리(`style`)는 커밋을 나눕니다.
+
+**Request changes를 받았을 때 흐름**
+
+1. 작성자가 같은 브랜치에 수정 커밋을 push하면 PR에 자동으로 반영됩니다.
+2. 각 코멘트에 "수정했습니다"처럼 답글을 달고 Resolve conversation을 누릅니다.
+3. 리뷰어 옆 🔁 버튼으로 리뷰를 다시 요청합니다.
+4. 리뷰어는 "View reviewed changes"로 바뀐 부분만 확인하고, 다 고쳐졌으면 Approve, 부족하면 다시 Request changes를 남깁니다.
+5. 리뷰 내용에 동의하지 않으면 코멘트로 이유를 설명하고 합의합니다.
+
 ---
 
 ## 8. 환자·진료기록 API
