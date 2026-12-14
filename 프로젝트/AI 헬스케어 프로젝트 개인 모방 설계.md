@@ -2446,6 +2446,137 @@ volumes:
 
 FastAPI 서비스에는 `REDIS_URL=redis://redis:6379/0` 환경변수와 같은 `media_volume`을 연결합니다.
 
+### 비동기를 쓰는 조건
+
+`async`는 아무 곳에나 쓴다고 빨라지지 않습니다. 아래 두 조건이 모두 맞을 때 효과가 있습니다.
+
+| 조건 | 설명 |
+|---|---|
+| 대기를 발생시키는 작업 (I/O 작업) | DB 조회, Redis 통신, 네트워크 요청처럼 기다리는 시간이 긴 작업 |
+| 여러 작업을 처리할 때 | 한 작업이 기다리는 동안 다른 작업을 처리할 수 있어야 의미가 있음 |
+
+- api 컨테이너는 여러 요청을 받고 DB·Redis를 기다리므로 두 조건을 모두 만족합니다. 그래서 비동기(`async`)로 작성합니다.
+- LLM(추론) 워커는 큐에서 작업을 하나씩 꺼내 처리합니다. 여러 작업을 동시에 처리하지 않아서 두 번째 조건이 맞지 않습니다. 그래서 동기식(sync)으로 작성합니다.
+- 추론은 CPU·GPU를 쓰는 계산이라 `await`로 양보할 대기 시간도 없습니다.
+
+### 컨테이너 간 의존성 (depends_on)
+
+`docker-compose.yml`에서 `depends_on`으로 의존 관계를 적으면, Docker가 의존 대상(db, redis)을 먼저 실행해 두고 실행 순서를 알아서 맞춰 줍니다.
+
+| 관계 | 설명 |
+|---|---|
+| api → db | api가 db에 의존 |
+| api → redis | api가 redis에 의존 |
+| llm → redis | llm 워커도 redis에 의존 |
+| api ↔ llm | 직접적인 의존성 없음. 둘은 Redis를 사이에 두고만 주고받음 |
+
+```yaml
+services:
+  api:
+    build: ./api
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  llm:
+    build: ./llm
+    depends_on:
+      redis:
+        condition: service_healthy
+```
+
+- api와 llm 워커가 서로를 몰라도 되기 때문에, 워커를 따로 늘리거나 다시 띄워도 api는 영향을 받지 않습니다.
+- `depends_on`만 쓰면 "컨테이너가 켜졌는지"까지만 기다립니다. 실제로 접속할 준비가 됐는지는 `condition: service_healthy`와 healthcheck로 확인합니다.
+
+### LLM 스트리밍 응답 (/generate)
+
+예측 API는 결과가 한 번에 나오지만, LLM은 글자(토큰)를 조금씩 만들어 냅니다. 다 만들어질 때까지 기다리지 않고 만들어지는 대로 보내 주려면 Pub/Sub과 스트리밍 응답을 함께 씁니다.
+
+#### 전체 흐름
+
+```
+클라이언트 → api (subscribe(채널), lpush(queue, task))
+                       ↓
+                 Redis 큐 (queue)
+                       ↓ brpop
+              llm worker (추론, stream)
+                       ↓ publish(채널, 토큰)
+               Redis Pub/Sub (채널)
+                       ↓ listen
+     api (StreamingResponse로 토큰 전달) → 클라이언트
+```
+
+#### api 처리 순서
+
+1. `uuid.uuid4()`로 요청마다 고유한 채널 이름을 만들고 `pubsub.subscribe(channel)`로 구독한다 (결과를 받을 준비).
+2. `task(user_input, channel)`를 `json.dumps`로 문자열로 만들어 `lpush("queue", ...)`로 큐에 넣는다.
+3. `event_generator()`에서 `pubsub.listen()`으로 채널 메시지를 기다린다.
+   - `message["type"] == "message"`인 것만 처리한다 (구독 확인 메시지 등은 건너뜀).
+   - 끝 신호로 정한 `"[DONE!!!]"`를 만나면 멈춘다.
+   - 나머지 토큰은 `yield`로 클라이언트에 흘려보낸다.
+4. 끝나면 `unsubscribe`, `aclose()`로 정리한다.
+5. `StreamingResponse(event_generator(), media_type="text/event-stream")`으로 응답한다.
+
+```python
+import json
+import uuid
+
+import redis.asyncio as redis
+from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
+
+app = FastAPI()
+r = redis.from_url("redis://redis:6379/0", decode_responses=True)
+DONE = "[DONE!!!]"
+
+
+@app.post("/generate")
+async def generate(user_input: str):
+    channel = f"result:{uuid.uuid4()}"
+    pubsub = r.pubsub()
+    await pubsub.subscribe(channel)          # 1. 먼저 구독
+
+    task = {"user_input": user_input, "channel": channel}
+    await r.lpush("queue", json.dumps(task))  # 2. 그다음 큐에 넣기
+
+    async def event_generator():
+        try:
+            async for message in pubsub.listen():   # 3. 메시지 대기
+                if message["type"] != "message":
+                    continue
+                if message["data"] == DONE:
+                    break
+                yield message["data"]
+        finally:
+            await pubsub.unsubscribe(channel)       # 4. 정리
+            await pubsub.aclose()
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
+```
+
+#### llm 워커 (동기)
+
+```python
+import json
+
+import redis
+
+r = redis.from_url("redis://redis:6379/0", decode_responses=True)
+DONE = "[DONE!!!]"
+
+while True:
+    _, raw = r.brpop("queue")                 # 작업이 올 때까지 대기
+    task = json.loads(raw)
+    for token in llm_stream(task["user_input"]):   # 토큰이 만들어지는 대로
+        r.publish(task["channel"], token)
+    r.publish(task["channel"], DONE)          # 끝 신호
+```
+
+#### 구독을 lpush보다 먼저 하는 이유
+
+Redis Pub/Sub은 메시지를 저장해 두지 않습니다. 큐에 먼저 넣고 나중에 구독하면, 워커가 빨리 결과를 발행했을 때 구독 전에 보낸 메시지를 놓치게 됩니다. 그래서 반드시 구독 → lpush 순서로 씁니다.
+
 ### 알아 둘 개념
 
 | 개념 | 설명 |
@@ -2566,6 +2697,7 @@ FastAPI 서비스에는 `REDIS_URL=redis://redis:6379/0` 환경변수와 같은 
 - 여러 사용자가 동시에 예측을 요청하면 추론이 API를 막고 결과가 중복 저장될 수 있다는 것을 정리했다.
 - FastAPI는 작업을 Redis 큐에 넣기만 하고, 별도 워커가 꺼내 추론하는 구조를 설계했다.
 - `SET NX EX` 락으로 같은 진료기록의 중복 추론을 막고, `task_id`로 요청과 결과를 짝지었다.
+- LLM처럼 결과가 조금씩 나오는 경우는 Pub/Sub과 `StreamingResponse`로 토큰을 바로 흘려보내는 방식을 익혔다.
 
 **10. QA**
 
