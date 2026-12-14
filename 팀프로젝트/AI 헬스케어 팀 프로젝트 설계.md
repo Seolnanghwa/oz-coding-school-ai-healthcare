@@ -1,0 +1,805 @@
+# AI 헬스케어 팀 프로젝트 설계
+
+X-Ray 이미지로 폐렴 여부를 예측하는 백오피스 웹 서비스입니다. 사내 의료진, 연구진, 개발진이 환자와 진료기록을 관리하고, 진료기록에 올린 흉부 X-Ray로 AI 예측을 수행합니다.
+
+| 항목 | 내용 |
+|---|---|
+| 백엔드 | FastAPI, SQLAlchemy 2.0 (비동기, `asyncmy`), Pydantic |
+| DB | MySQL 8.0 (Docker), alembic 마이그레이션 |
+| 프론트엔드 | 과정 템플릿의 `static/` (HTML, JS) |
+| AI 모델 | PyTorch 이미지 분류 모델 (정상 / 폐렴) |
+| 패키지 관리 | uv |
+
+## 목차
+
+1. [팀 규칙](#1-팀-규칙)
+2. [Git 브랜치 전략](#2-git-브랜치-전략)
+3. [DB 모델과 마이그레이션](#3-db-모델과-마이그레이션)
+4. [API 공통 설계](#4-api-공통-설계)
+5. [User API](#5-user-api)
+6. [환자·진료기록 API](#6-환자진료기록-api)
+7. [AI 폐렴 예측 API](#7-ai-폐렴-예측-api)
+8. [요구사항과 다르게 결정한 부분](#8-요구사항과-다르게-결정한-부분)
+
+---
+
+## 1. 팀 규칙
+
+### 팀원
+
+| 이름 | GitHub | 역할 |
+|---|---|---|
+| 설낭화 | [@Seolnanghwa](https://github.com/Seolnanghwa) | 설계, 백엔드 API, AI 모델 연결, 문서 |
+
+### 프로젝트 체크리스트
+
+- [x] Public Repository 생성
+- [x] 팀원 GitHub 아이디를 Contributor로 등록 (Settings → Collaborators)
+- [x] 과정 템플릿을 clone 받아 새 저장소의 `main` 브랜치에 push
+- [x] 팀 규칙 작성
+
+### 팀 규칙
+
+1. 코어 타임: 오후 강의가 끝난 뒤 1시간 동안 그날 작업을 정리하고 커밋합니다.
+2. 1일 1커밋: 작업 브랜치에서 하루 1커밋 이상 하고 원격 저장소에 push합니다. 작업이 끝나지 않아도 작은 단위로 자주 커밋합니다.
+3. 존중하는 말투: 존댓말과 쿠션어를 쓰고, 호칭은 `OO님`으로 통일합니다.
+4. 일정 공유: 결석, 조퇴, 외출처럼 작업에 영향을 주는 일정은 미리 공유합니다.
+5. 막히면 공유: 30분 이상 해결이 안 되면 에러 메시지와 시도한 방법을 함께 적어 질문합니다.
+6. 회의: 회의 중에는 마이크를 켜고 의견을 적극적으로 말합니다. 회의 내용은 `docs/meeting-notes/YYMMDD.md`로 남깁니다.
+7. 메시지 확인: 호출받은 메시지는 이모지로 확인 표시를 남깁니다.
+
+### 커밋 메시지 규칙
+
+`타입: 내용` 형식으로 무엇을 했는지 한눈에 보이게 씁니다.
+
+| 타입 | 의미 | 예시 |
+|---|---|---|
+| `feat` | 새 기능 추가 | `feat: 회원가입 API 추가` |
+| `fix` | 버그 수정 | `fix: 로그인 실패 시 500 에러 수정` |
+| `docs` | 문서 수정 | `docs: 환자 API 명세 추가` |
+| `refactor` | 동작 변화 없는 코드 구조 개선 | `refactor: 토큰 발급 함수 분리` |
+| `style` | 코드 포맷 수정 (들여쓰기, 띄어쓰기) | `style: import 순서 정리` |
+| `chore` | 설정, 패키지 등 기타 작업 | `chore: .gitignore에 media 추가` |
+
+> 결과가 달라졌으면 `fix`, 결과는 같고 코드만 정리했으면 `refactor` 또는 `style`을 씁니다. `style`은 CSS 디자인이 아니라 코드 포맷 수정입니다.
+
+### Pull Request 규칙
+
+- PR 제목은 커밋 메시지 규칙과 같은 형식으로 씁니다.
+- 본문에는 무엇을, 왜, 어떻게 확인했는지 적고, Swagger 캡처가 있으면 첨부합니다.
+- Assignee는 본인, Reviewer는 다른 팀원 1명 이상 지정합니다. 리뷰 요청은 24시간 안에 확인합니다.
+- 관련 이슈가 있으면 본문에 `close #이슈번호`를 적어 merge할 때 이슈가 닫히게 합니다.
+- merge가 끝난 작업 브랜치는 삭제합니다. `main`과 `develop`은 삭제하지 않습니다.
+- 충돌이 나면 해당 코드를 작성한 사람과 함께 확인합니다. `git push --force`는 쓰지 않습니다.
+
+### 코드·환경 규칙
+
+- Python 버전과 패키지는 `uv`로 맞춥니다. 새 패키지는 `uv add 패키지명`으로 추가합니다.
+- 코드 작성 순서는 **schemas → repositories → services → apis**입니다.
+- import 순서는 표준 라이브러리 → 외부 라이브러리 → 프로젝트 모듈입니다.
+- DB 모델을 바꾸면 alembic 마이그레이션 파일을 같이 커밋합니다.
+- API 키, DB 비밀번호, JWT 비밀키는 `.env`에만 쓰고 커밋하지 않습니다. 필요한 항목은 `.env.example`에 공유합니다.
+- 모델 가중치(`*.pt`, `*.pth`), 가상환경(`.venv`), 업로드 이미지(`media/`)는 `.gitignore`로 제외합니다.
+
+### PR 올리기 전 체크리스트
+
+- [ ] `uv run fastapi dev app/main.py`로 서버가 실행되는지 확인
+- [ ] `/docs`(Swagger)에서 만든 API를 직접 호출해 확인
+- [ ] 불필요한 `print`, 주석 처리된 코드 정리
+- [ ] `git status`로 `.env`나 개인 파일이 섞이지 않았는지 확인
+
+---
+
+## 2. Git 브랜치 전략
+
+### 브랜치 전략이 필요한 이유
+
+여러 명이 한 저장소에서 동시에 작업하면 서로의 코드를 덮어쓰거나 충돌이 나기 쉽습니다. 브랜치 전략은 언제, 어디서 브랜치를 만들고, 어디로 병합할지를 미리 정해 두는 약속입니다.
+
+### Git Flow
+
+| 브랜치 | 역할 | 생성 위치 | 병합 대상 |
+|---|---|---|---|
+| `main` | 배포(출시)된 코드 | - | - |
+| `develop` | 다음 출시를 위해 개발 중인 코드 | `main` | `release` |
+| `feature/*` | 기능 하나 개발 | `develop` | `develop` |
+| `release/*` | 출시 전 테스트, 버그 수정 | `develop` | `main`, `develop` |
+| `hotfix/*` | 배포 후 긴급 버그 수정 | `main` | `main`, `develop` |
+
+- 장점: 개발 코드와 배포 코드가 분리되어 안정적이고, 버전 관리와 되돌리기가 체계적입니다.
+- 단점: 브랜치 종류와 절차가 많아 작은 팀이나 잦은 배포에는 부담이 됩니다.
+
+### GitHub Flow
+
+| 브랜치 | 역할 | 생성 위치 | 병합 대상 |
+|---|---|---|---|
+| `main` | 항상 배포 가능한 코드 | - | - |
+| `feature/*` | 기능 개발, 버그 수정 등 모든 작업 | `main` | `main` |
+
+- 장점: 구조가 단순해 배우기 쉽고, 빠르게 자주 배포할 수 있습니다.
+- 단점: 검증 단계 없이 `main`에 바로 들어가서, 리뷰와 테스트가 부족하면 버그가 섞일 수 있습니다.
+
+### 비교
+
+| 구분 | Git Flow | GitHub Flow |
+|---|---|---|
+| 브랜치 수 | 많음 (5종) | 적음 (`main` + 작업 브랜치) |
+| 기준 브랜치 | `develop` | `main` |
+| 배포 방식 | `release`를 거쳐 단계적으로 | `main` 병합 즉시 |
+| 적합한 상황 | 대규모, 정기 버전 출시 | 소규모, 잦은 배포 |
+
+### 선택: 간소화한 Git Flow
+
+| 브랜치 | 사용 방법 |
+|---|---|
+| `main` | 과제 제출용. 최종 결과물만 병합 |
+| `develop` | 개발 기준 브랜치. 직접 push하지 않고 PR로만 병합 |
+| `feature/기능명_YYMMDD` | 기능 개발 (예: `feature/user-signup_261214`) |
+| `fix/버그명_YYMMDD` | 버그 수정 |
+| `docs/내용_YYMMDD` | 문서 작업 (예: `docs/api-spec_261214`) |
+
+- `main`을 제출용으로 깨끗하게 유지하고, 작업 중인 코드는 `develop`에서 먼저 모아 확인합니다.
+- 프로젝트 기간이 짧고 실제 서비스를 출시하지 않으므로 `release`, `hotfix`는 쓰지 않습니다. 출시 준비는 `develop → main` PR로, 긴급 수정은 일반 `fix` 브랜치로 대신합니다.
+
+```mermaid
+gitGraph
+   commit id: "템플릿"
+   branch develop
+   checkout develop
+   commit id: "팀 규칙"
+   branch feature/user-signup
+   checkout feature/user-signup
+   commit id: "feat: 회원가입 API"
+   checkout develop
+   merge feature/user-signup id: "PR 리뷰 후 병합"
+   checkout main
+   merge develop tag: "제출"
+```
+
+### 작업 순서
+
+```bash
+# 1. develop을 최신으로 받고 새 브랜치 만들기
+git switch develop
+git pull origin develop
+git switch -c feature/기능명_YYMMDD
+
+# 2. 작업 중 develop이 바뀌었으면 내 브랜치에 반영
+git switch develop
+git pull origin develop
+git switch feature/기능명_YYMMDD
+git merge develop
+
+# 3. 커밋하지 않은 작업이 있을 때는 잠시 보관했다가 다시 꺼내기
+git stash
+git stash pop
+
+# 4. push 후 develop으로 PR
+git push origin feature/기능명_YYMMDD
+
+# 5. merge 후 정리
+git fetch --prune
+git branch -d feature/기능명_YYMMDD
+```
+
+---
+
+## 3. DB 모델과 마이그레이션
+
+### 테이블
+
+| 테이블 | 파일 | 설명 |
+|---|---|---|
+| `users` | `app/models/users.py` | 백오피스 사용자 (의료진, 연구진, 개발진) |
+| `patients` | `app/models/patients.py` | 환자 정보 |
+| `medical_records` | `app/models/medical_records.py` | 환자별 진료기록 |
+| `xray_images` | `app/models/xray_images.py` | 진료기록에 연결된 X-Ray 이미지 |
+| `ai_analysis_results` | `app/models/ai_analysis_results.py` | X-Ray 폐렴 예측 결과 |
+
+```mermaid
+erDiagram
+    patients ||--o{ medical_records : "patient_id"
+    medical_records ||--o{ xray_images : "record_id"
+    medical_records ||--o{ ai_analysis_results : "record_id"
+    users ||--o{ xray_images : "uploader_id"
+```
+
+- Enum(`Gender`, `Department`, `UserRole`)은 `app/models/enums.py`에 모읍니다.
+- `created_at`, `updated_at`은 `TimestampMixin`을 상속해 넣습니다.
+- 모든 모델은 `app/models/__init__.py`에서 import해야 alembic이 인식합니다.
+- `ai_analysis_results.confidence`는 0~100 범위로 `CheckConstraint`를 겁니다.
+- `medical_records.chart_number`는 중복 불가(`unique`)입니다.
+
+### 마이그레이션
+
+```bash
+docker compose up -d mysql                                  # MySQL 실행
+cp .env.example .env                                        # 환경변수 파일 (없을 때만)
+uv sync                                                     # 패키지 설치
+uv run alembic revision --autogenerate -m "create initial tables"  # 마이그레이션 파일 생성
+uv run alembic upgrade head                                 # DB에 반영
+uv run alembic downgrade -1                                 # 마지막 마이그레이션 되돌리기
+```
+
+- 이미 반영한 마이그레이션 파일은 고치지 않고, 바꿀 내용은 새 마이그레이션으로 추가합니다.
+- DBeaver 접속 정보: `localhost` / `3306` / DB `ai_health` / 사용자 `ozcoding`. `Public Key Retrieval is not allowed` 오류가 나면 Driver properties에서 `allowPublicKeyRetrieval`을 `true`로 바꿉니다.
+
+### 주의할 점
+
+| 문제 | 원인 | 해결 |
+|---|---|---|
+| FK를 만들 수 없음 | `users.id`(integer)와 `xray_images.uploader_id`(bigint)의 타입이 다름 | 참조하는 쪽과 같은 `BigInteger`로 맞춤 |
+| `created_at`이 모두 같은 시각 | `default=datetime.now(UTC)`는 서버 시작 시 한 번만 계산됨 | `default=lambda: datetime.now(UTC)`처럼 함수를 넘김 |
+| CheckConstraint가 마이그레이션에 없음 | autogenerate는 컬럼 안의 체크 제약을 감지하지 못함 | 마이그레이션 파일에 `sa.CheckConstraint(...)` 직접 추가 |
+| downgrade 시 인덱스 삭제 오류 | MySQL은 FK가 쓰는 인덱스를 먼저 지울 수 없음 | `drop_index`를 빼고 `drop_table`만 남김 |
+| FK 이름이 `None`으로 생성됨 | 모델에 FK 이름을 지정하지 않음 | 이름을 직접 지정 (예: `테이블_ibfk_1`) |
+
+> autogenerate 결과는 반드시 파일을 열어 직접 확인합니다.
+
+---
+
+## 4. API 공통 설계
+
+API 주소와 요청 형식은 템플릿 프론트엔드(`static/apis.js`, `static/pages.js`)가 호출하는 형식에 맞춥니다.
+
+- Base URL: `/api/v1`
+- 성능: 모든 API는 3초 이내에 응답합니다 (NFR-USER-003, NFR-PTNT-001, NFR-MDR-001, NFR-PRED-002).
+- 비밀번호는 어떤 응답에도 넣지 않습니다.
+
+### 인증 (NFR-USER-001)
+
+| 구분 | 만료 | 전달 방법 | 페이로드 |
+|---|---|---|---|
+| 액세스 토큰 | 30분 | 응답 본문 → `Authorization: Bearer <token>` 헤더 | `sub`(user_id), `type`("access"), `exp` |
+| 리프레시 토큰 | 7일 | HttpOnly 쿠키 `refresh_token` | `sub`(user_id), `type`("refresh"), `exp` |
+
+- 페이로드에는 식별 정보인 user_id만 담습니다. `type`은 액세스 자리에 리프레시 토큰을 넣는 것을 막는 구분값입니다.
+- 액세스 토큰이 만료되어 401이 오면 프론트가 `/users/refresh`를 호출하고, 리프레시 토큰도 만료됐으면 로그인 페이지로 이동합니다.
+- 비밀번호는 Argon2로 해싱해 저장합니다.
+- 비밀번호 입력 칸은 마스킹하고, 보기 아이콘을 누를 때만 보여줍니다 (NFR-USER-002, 화면 처리).
+
+### 권한
+
+| 권한 | 값 | 접근 범위 |
+|---|---|---|
+| 대기자 | `pending` | 마이페이지(내 정보 조회·수정, 비밀번호 변경, 탈퇴)만. 가입 직후 기본값 |
+| 스태프 | `staff` | 흉부 X-Ray 관련 조회·등록·수정·삭제 |
+| 어드민 | `admin` | 모든 데이터 + 회원 관리 |
+
+| 의존성 | 위치 | 조건 | 실패 |
+|---|---|---|---|
+| `CurrentUser` | `app/core/dependencies.py` | 로그인한 회원 | 401 토큰 없음·만료·위조, 탈퇴 회원 / 403 비활성 회원 |
+| `StaffUser` | 〃 | 대기자가 아닌 회원 | 403 `관리자 승인 후 이용할 수 있습니다.` |
+| `MedicalUser` | 〃 | `StaffUser` 중 부서가 `medical`인 회원, 또는 어드민 | 403 `의료진만 이용할 수 있습니다.` |
+| `AdminUser` | 〃 | 어드민 | 403 `관리자 권한이 필요합니다.` |
+
+### 입력값 규칙
+
+| 항목 | 규칙 |
+|---|---|
+| email | 이메일 형식, 최대 255자, 중복 불가 |
+| password | 8-20자, 대문자·소문자·숫자·특수문자 각 1개 이상 |
+| name | 회원 2-20자, 환자 2-30자 |
+| department | `developer` / `medical` / `researcher` |
+| gender | `male` / `female` |
+| phone_number | 하이픈 없이 `010`으로 시작하는 11자리. 회원은 중복 불가, 환자는 가족이 같은 번호를 쓸 수 있어 중복 허용 |
+| age | 0-150 정수 |
+| chart_number | 1-50자, 중복 불가 |
+| xray_image | png, jpeg만, 10MB 이하 |
+
+> department·gender 값은 프론트 `<option value>`와 같게 맞춥니다.
+
+### 공통 에러 응답
+
+에러 본문은 `{"detail": "메시지"}` 형식입니다.
+
+| 상태 코드 | 상황 | 예시 |
+|---|---|---|
+| 400 Bad Request | 업무 규칙 위반 | `수정할 항목을 하나 이상 입력해주세요.` |
+| 401 Unauthorized | 토큰 없음·만료·위조, 로그인 실패 | `유효하지 않거나 만료된 토큰입니다.` |
+| 403 Forbidden | 권한 부족, 비활성 회원 | `관리자 권한이 필요합니다.` |
+| 404 Not Found | 대상 없음 | `환자를 찾을 수 없습니다.` |
+| 409 Conflict | 중복 | `이미 사용 중인 이메일입니다.` |
+| 422 Unprocessable Entity | 필수 값 누락, 형식 오류 | FastAPI 기본 형식 (아래) |
+| 503 Service Unavailable | AI 모델을 불러오지 못함 | `AI 모델이 준비되지 않았습니다.` |
+
+```json
+{
+  "detail": [
+    { "type": "missing", "loc": ["body", "email"], "msg": "Field required", "input": {} }
+  ]
+}
+```
+
+| 필드명 | 타입 | 설명 |
+|---|---|---|
+| detail[].type | string | 오류 종류 |
+| detail[].loc | array | 오류가 난 위치 |
+| detail[].msg | string | 오류 메시지 |
+| detail[].input | any | 입력된 값 |
+
+### 코드 구조
+
+```
+app/
+├── core/
+│   ├── config.py          # 환경변수, JWT 설정
+│   ├── security.py        # 비밀번호 해싱, JWT 발급·검증, 리프레시 쿠키
+│   ├── dependencies.py    # CurrentUser, StaffUser, MedicalUser, AdminUser
+│   └── files.py           # X-Ray·히트맵 파일 저장, 삭제
+├── models/                # SQLAlchemy 모델
+├── schemas/               # 요청·응답 Pydantic 모델, 입력값 검증
+├── repositories/          # DB 조회·저장
+├── services/              # 비즈니스 로직
+└── apis/
+    ├── users.py           # /api/v1/users
+    ├── admin.py           # /api/v1/admin
+    ├── patients.py        # /api/v1/patients
+    ├── medical_records.py # /api/v1/medical-records
+    └── ai_analyses.py     # /api/v1/medical-records/{id}/predict, /analyses
+worker/
+├── model.py               # load_model(), predict(), make_heatmap(), MODEL_NAME
+└── models/                # 모델 가중치 (.gitignore)
+```
+
+### 전체 API 목록
+
+| # | 기능 | Method | Endpoint | 권한 | 요구사항 |
+|---|---|---|---|---|---|
+| 1 | 회원가입 | POST | `/users/signup` | 없음 | REQ-USER-001 |
+| 2 | 로그인 | POST | `/users/login` | 없음 | REQ-USER-002 |
+| 3 | 토큰 재발급 | POST | `/users/refresh` | 리프레시 쿠키 | NFR-USER-001 |
+| 4 | 로그아웃 | POST | `/users/logout` | 없음 | REQ-USER-003 |
+| 5 | 내 정보 조회 | GET | `/users/me` | 로그인 | REQ-USER-006 |
+| 6 | 내 정보 수정 | PATCH | `/users/me` | 로그인 | REQ-USER-007 |
+| 7 | 비밀번호 변경 | PATCH | `/users/me/password` | 로그인 | REQ-USER-008 |
+| 8 | 회원 탈퇴 | DELETE | `/users/me` | 로그인 | REQ-USER-009 |
+| 9 | 회원 목록 조회 | GET | `/admin/users` | 어드민 | REQ-USER-004 |
+| 10 | 회원 권한 변경 | PATCH | `/admin/users/role` | 어드민 | REQ-USER-005 |
+| 11 | 환자 등록 | POST | `/patients` | 의료진 | REQ-PTNT-001 |
+| 12 | 환자 목록 조회 | GET | `/patients` | 스태프 | REQ-PTNT-002 |
+| 13 | 환자 상세 조회 | GET | `/patients/{patient_id}` | 스태프 | REQ-PTNT-003 |
+| 14 | 환자 정보 수정 | PATCH | `/patients/{patient_id}` | 스태프 | REQ-PTNT-004 |
+| 15 | 환자 정보 삭제 | DELETE | `/patients/{patient_id}` | 스태프 | REQ-PTNT-005 |
+| 16 | 진료기록 등록 | POST | `/medical-records` | 의료진 | REQ-MDR-001 |
+| 17 | 환자별 진료기록 목록 | GET | `/patients/{patient_id}/medical-records` | 스태프 | REQ-MDR-002 |
+| 18 | 진료기록 상세 조회 | GET | `/medical-records/{record_id}` | 스태프 | REQ-MDR-003 |
+| 19 | AI 폐렴 예측 | POST | `/medical-records/{record_id}/predict` | 스태프 | REQ-PRED-001 |
+| 20 | AI 예측 결과 목록 | GET | `/medical-records/{record_id}/analyses` | 스태프 | REQ-PRED-002 |
+
+---
+
+## 5. User API
+
+### 회원 정보 응답 (`UserResponse`)
+
+```json
+{
+  "id": 1,
+  "email": "doctor@example.com",
+  "name": "김의사",
+  "department": "medical",
+  "gender": "female",
+  "phone_number": "01012345678",
+  "role": "pending",
+  "is_active": true
+}
+```
+
+### 토큰 응답 (`TokenResponse`)
+
+```json
+{ "access_token": "eyJhbGciOiJIUzI1NiIs...", "token_type": "bearer", "expires_in": 1800 }
+```
+
+### API 1. 회원가입
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 사내 의료진, 연구진, 개발진이 회원가입을 한다 (REQ-USER-001) |
+| 요청 | `POST /api/v1/users/signup`, `application/json` |
+| 성공 | 201 `UserResponse` |
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| email | string | Y | 이메일 (중복 불가) |
+| password | string | Y | 비밀번호 규칙 참고 |
+| name | string | Y | 2-20자 |
+| department | string | Y | `developer` / `medical` / `researcher` |
+| gender | string | Y | `male` / `female` |
+| phone_number | string | Y | 하이픈 없는 11자리 (중복 불가) |
+
+| 실패 | 응답 |
+|---|---|
+| 409 | `이미 사용 중인 이메일입니다.` / `이미 사용 중인 휴대폰 번호입니다.` |
+| 422 | 필수 값 누락, 형식 오류 |
+
+- 가입 직후 권한은 `pending`입니다. 어드민이 `staff`로 바꿔야 마이페이지 외 기능을 쓸 수 있습니다.
+
+### API 2. 로그인
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 이메일과 비밀번호로 로그인하고 토큰을 받는다 (REQ-USER-002) |
+| 요청 | `POST /api/v1/users/login`, form 데이터 (`OAuth2PasswordRequestForm`) |
+| 성공 | 200 `TokenResponse` + `Set-Cookie: refresh_token=<JWT>; HttpOnly; Max-Age=604800; Path=/api/v1/users; SameSite=lax` |
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| username | string | Y | 이메일 (OAuth2 규격상 이름이 `username`) |
+| password | string | Y | 비밀번호 |
+
+| 실패 | 응답 |
+|---|---|
+| 401 | `이메일 또는 비밀번호가 일치하지 않습니다.` |
+| 403 | `비활성화된 사용자입니다.` |
+
+- 이메일과 비밀번호 중 어느 쪽이 틀렸는지 알려주지 않습니다 (계정 존재 여부 노출 방지).
+- 대기자도 마이페이지를 써야 하므로 로그인할 수 있습니다.
+- 회원 정보는 프론트가 로그인 직후 `/users/me`로 따로 받으므로 응답에 넣지 않습니다.
+- 로컬은 http라 쿠키에 `Secure`를 빼고, https로 배포할 때 `secure=True`로 바꿉니다.
+
+### API 3. 토큰 재발급
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 쿠키의 리프레시 토큰으로 새 액세스 토큰을 받는다 (NFR-USER-001) |
+| 요청 | `POST /api/v1/users/refresh`, 브라우저가 `refresh_token` 쿠키를 자동 전송 |
+| 성공 | 200 `TokenResponse` |
+| 실패 | 401 `다시 로그인해주세요.` (쿠키 없음, 만료, 위조, 탈퇴 회원) / 403 비활성 회원 |
+
+### API 4. 로그아웃
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 로그인한 사용자가 로그아웃한다 (REQ-USER-003) |
+| 요청 | `POST /api/v1/users/logout` |
+| 성공 | 200 `{"message": "로그아웃되었습니다."}` + 리프레시 쿠키 삭제 (`Max-Age=0`) |
+| 실패 | 없음. 토큰이 없거나 만료돼도 항상 200 |
+
+- 액세스 토큰은 서버에 저장하지 않으므로 프론트가 지웁니다.
+- 로그아웃은 내 브라우저의 쿠키만 지우는 동작이라 인증을 요구하지 않습니다. 인증을 요구하면 회원 탈퇴 직후 로그아웃 호출이 401 → 재발급 실패 → 로그아웃으로 반복될 수 있습니다.
+
+### API 5. 내 정보 조회
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 마이페이지에서 본인 정보를 조회한다 (REQ-USER-006) |
+| 요청 | `GET /api/v1/users/me` |
+| 성공 | 200 `UserResponse` |
+| 실패 | 401 토큰 없음·만료 / 403 비활성 회원 |
+
+### API 6. 내 정보 수정
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 본인의 부서, 휴대폰 번호를 수정한다 (REQ-USER-007) |
+| 요청 | `PATCH /api/v1/users/me`, `{"department": "researcher", "phone_number": "01098765432"}` |
+| 성공 | 200 수정된 `UserResponse` |
+
+| 실패 | 응답 |
+|---|---|
+| 400 | `수정할 항목을 하나 이상 입력해주세요.` |
+| 409 | `이미 사용 중인 휴대폰 번호입니다.` |
+
+- 보낸 항목만 수정합니다 (`model_dump(exclude_none=True)`). 요청 스키마에는 부서와 휴대폰 번호만 둡니다.
+
+### API 7. 비밀번호 변경
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 기존 비밀번호를 확인한 뒤 새 비밀번호로 바꾼다 (REQ-USER-008) |
+| 요청 | `PATCH /api/v1/users/me/password`, `{"current_password": "Abcdefg1!", "new_password": "Newpass1!"}` |
+| 성공 | 200 `{"message": "비밀번호가 변경되었습니다."}` |
+
+| 실패 | 응답 |
+|---|---|
+| 400 | `기존 비밀번호가 일치하지 않습니다.` |
+| 400 | `새 비밀번호가 기존 비밀번호와 같습니다.` |
+| 422 | 새 비밀번호 규칙 위반 |
+
+- 필드 이름은 프론트(`static/pages.js`)가 보내는 `current_password`에 맞춥니다.
+
+### API 8. 회원 탈퇴
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 본인 계정을 탈퇴한다 (REQ-USER-009) |
+| 요청 | `DELETE /api/v1/users/me` |
+| 성공 | 204 본문 없음 + 리프레시 쿠키 삭제 |
+
+- 행은 지우지 않고 삭제 표시합니다: `is_deleted = True`, `deleted_at = 현재 시각`, `is_active = False`
+- 개인정보는 바로 지웁니다: `email = deleted_<id>@deleted.local`, `phone_number = deleted_<id>`, `name = 탈퇴회원`, 비밀번호 해시 삭제
+- 탈퇴 후 같은 토큰으로 요청하면 401입니다. 같은 이메일로 다시 가입할 수 있습니다.
+
+### API 9. 회원 목록 조회
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 어드민이 전체 회원을 검색·필터링해 조회한다 (REQ-USER-004) |
+| 요청 | `GET /api/v1/admin/users?query=김&department=medical` |
+| 성공 | 200 `list[UserResponse]` |
+| 실패 | 403 `관리자 권한이 필요합니다.` / 422 department 값 오류 |
+
+| 쿼리 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| query | string | N | 이메일 또는 이름에 포함된 문자열 |
+| department | string | N | 부서 필터 |
+
+- 조건은 값이 있을 때만 붙이고, 탈퇴 회원은 목록에서 뺍니다.
+
+### API 10. 회원 권한 변경
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 어드민이 회원의 권한을 바꾼다 (REQ-USER-005) |
+| 요청 | `PATCH /api/v1/admin/users/role`, `{"user_id": 2, "role": "staff"}` |
+| 성공 | 200 변경된 `UserResponse` |
+
+| 실패 | 응답 |
+|---|---|
+| 400 | `본인의 권한은 변경할 수 없습니다.` |
+| 403 | `관리자 권한이 필요합니다.` |
+| 404 | `회원을 찾을 수 없습니다.` (없는 회원, 탈퇴 회원) |
+| 422 | role 값 오류 |
+
+- 본인 권한 변경을 막아, 마지막 어드민이 실수로 권한을 내려 관리자가 사라지는 일을 막습니다.
+
+---
+
+## 6. 환자·진료기록 API
+
+### 환자 응답 (`PatientResponse`)
+
+```json
+{
+  "id": 1,
+  "name": "홍길동",
+  "age": 45,
+  "gender": "male",
+  "phone_number": "01012345678",
+  "created_at": "2026-12-14T10:00:00",
+  "updated_at": "2026-12-14T10:00:00"
+}
+```
+
+> DB 컬럼은 ERD대로 `phone`이고, 프론트가 `phone_number`로 보내고 읽으므로 스키마에서만 이름을 바꿉니다 (`Field(validation_alias="phone")`).
+
+### 진료기록 응답
+
+```json
+// 목록 한 줄 (MedicalRecordListResponse)
+{ "id": 3, "chart_number": "CH-20261214-001", "symptoms": "기침과 발열이 3일째 지속되며...", "created_at": "2026-12-14T10:30:00" }
+
+// 상세 (MedicalRecordResponse)
+{
+  "id": 3,
+  "patient_id": 1,
+  "chart_number": "CH-20261214-001",
+  "symptoms": "기침과 발열이 3일째 지속되며 숨이 차다.",
+  "xray_image_url": "/media/xray/0f8e2c4a.png",
+  "created_at": "2026-12-14T10:30:00"
+}
+```
+
+- 목록의 `symptoms`는 100자를 넘으면 앞 100자 + `…`로 서버에서 자릅니다. 상세는 전체를 줍니다.
+- `patient_id`는 상세 화면의 "환자에게 돌아가기" 버튼에 씁니다.
+
+### X-Ray 이미지 저장
+
+- 서버 로컬 `media/xray/{uuid}.{확장자}`에 저장하고, DB `xray_images.image_url`에는 `/media/xray/...` 주소를 저장합니다.
+- `app/main.py`가 `media` 폴더를 `/media`로 열어 두어서 `<img src>`에 주소를 바로 넣을 수 있습니다.
+- 파일 이름이 겹치지 않도록 원래 이름 대신 uuid를 씁니다. `media/`는 `.gitignore`에 넣습니다.
+
+### API 11. 환자 등록
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 의료진이 환자를 새로 등록한다 (REQ-PTNT-001) |
+| 요청 | `POST /api/v1/patients`, `{"name": "홍길동", "age": 45, "gender": "male", "phone_number": "01012345678"}` |
+| 권한 | `MedicalUser` |
+| 성공 | 201 `PatientResponse` |
+| 실패 | 403 `의료진만 이용할 수 있습니다.` / 422 형식 오류 |
+
+### API 12. 환자 목록 조회
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 환자를 이름으로 검색하고 성별·나이로 필터링한다 (REQ-PTNT-002) |
+| 요청 | `GET /api/v1/patients?name=홍&gender=male&min_age=30&max_age=60` |
+| 성공 | 200 `list[PatientResponse]`, id 순 |
+| 실패 | 400 `최소 나이는 최대 나이보다 클 수 없습니다.` / 403 대기자 |
+
+- 조건이 없으면 전체 목록을 줍니다. 이름은 포함 검색입니다.
+
+### API 13. 환자 상세 조회
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 환자 한 명의 정보를 조회한다 (REQ-PTNT-003) |
+| 요청 | `GET /api/v1/patients/{patient_id}` |
+| 성공 | 200 `PatientResponse` |
+| 실패 | 404 `환자를 찾을 수 없습니다.` |
+
+### API 14. 환자 정보 수정
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 환자의 이름과 연락처를 수정한다 (REQ-PTNT-004) |
+| 요청 | `PATCH /api/v1/patients/{patient_id}`, `{"name": "홍길동", "phone_number": "01098765432"}` |
+| 성공 | 200 `PatientResponse` (`updated_at` 갱신) |
+| 실패 | 400 `수정할 항목을 하나 이상 입력해주세요.` / 404 환자 없음 |
+
+- 나이·성별은 요구사항상 수정 대상이 아니라 요청 스키마에 넣지 않습니다.
+
+### API 15. 환자 정보 삭제
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 환자와 관련 진료기록, X-Ray 이미지, AI 결과를 함께 영구 삭제한다 (REQ-PTNT-005) |
+| 요청 | `DELETE /api/v1/patients/{patient_id}` |
+| 성공 | 200 `{"message": "환자 정보와 관련 데이터가 모두 삭제되었습니다."}` |
+| 실패 | 404 환자 없음 |
+
+- 자식부터 지웁니다: AI 분석 결과 → X-Ray 이미지 → 진료기록 → 환자. 한 트랜잭션으로 처리해 중간에 실패하면 모두 되돌립니다.
+- DB 삭제가 끝난 뒤 `media/xray/`, `media/heatmap/` 파일도 지웁니다. 파일이 이미 없으면 넘어갑니다.
+
+### API 16. 진료기록 등록
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 의료진이 X-Ray 사진을 포함한 진료기록을 등록한다 (REQ-MDR-001) |
+| 요청 | `POST /api/v1/medical-records`, `multipart/form-data` |
+| 권한 | `MedicalUser` |
+| 성공 | 201 `MedicalRecordResponse` |
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| patient_id | integer | Y | 환자 ID |
+| chart_number | string | N | 1-50자, 중복 불가. 비우면 `CH-YYYYMMDD-순번`으로 자동 발급 |
+| symptoms | string | Y | 증상 |
+| xray_image | file | Y | png, jpeg, 10MB 이하 |
+
+| 실패 | 응답 |
+|---|---|
+| 400 | `png 또는 jpeg 이미지만 업로드할 수 있습니다.` / `이미지는 10MB 이하만 업로드할 수 있습니다.` |
+| 403 | `의료진만 이용할 수 있습니다.` |
+| 404 | `환자를 찾을 수 없습니다.` |
+| 409 | `이미 등록된 진료 차트 넘버입니다.` |
+
+- `medical_records`와 `xray_images` 두 테이블에 저장합니다. `uploader_id`는 요청으로 받지 않고 로그인한 회원 id를 넣습니다.
+- `shooting_datetime`(촬영일시)은 프론트에 입력 칸이 없어 업로드 시각으로 저장합니다.
+- 파일을 먼저 저장하고 DB 저장이 실패하면 저장한 파일을 지웁니다.
+
+### API 17. 환자별 진료기록 목록
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 환자 상세 페이지에서 그 환자의 진료기록을 조회한다 (REQ-MDR-002) |
+| 요청 | `GET /api/v1/patients/{patient_id}/medical-records` |
+| 성공 | 200 `list[MedicalRecordListResponse]`, 최신순 |
+| 실패 | 404 환자 없음 |
+
+- 환자는 있는데 진료기록이 없으면 빈 배열 `[]`을 줍니다.
+
+### API 18. 진료기록 상세 조회
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 진료기록 한 건과 X-Ray 이미지를 조회한다 (REQ-MDR-003) |
+| 요청 | `GET /api/v1/medical-records/{record_id}` |
+| 성공 | 200 `MedicalRecordResponse` |
+| 실패 | 404 `진료 기록을 찾을 수 없습니다.` |
+
+- `selectinload(MedicalRecord.xray_images)`로 이미지를 함께 불러와 쿼리를 한 번에 끝냅니다.
+
+---
+
+## 7. AI 폐렴 예측 API
+
+### 예측 결과 응답 (`AIAnalysisResponse`)
+
+```json
+{
+  "id": 1,
+  "record_id": 3,
+  "is_pneumonia": true,
+  "confidence": 93.25,
+  "heatmap_url": "/media/heatmap/3b1f9c.png",
+  "ai_model": "resnet18_v1",
+  "created_at": "2026-12-14T11:00:00"
+}
+```
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| is_pneumonia | boolean | 폐렴 여부 |
+| confidence | number | 예측한 쪽의 확률(%), 0~100, 소수 둘째 자리 |
+| heatmap_url | string \| null | Grad-CAM 히트맵 주소 (선택 기능) |
+| ai_model | string | 사용한 모델 이름. 결과 재사용 기준 |
+
+- `confidence`는 DB에서 `Decimal`이라 그대로 두면 JSON에 문자열로 나가므로 스키마에서 `float`로 받습니다.
+- 폐렴 확률 0.93 → `is_pneumonia: true`, `confidence: 93.0` / 폐렴 확률 0.20 → `is_pneumonia: false`, `confidence: 80.0`
+
+### AI 모델 (`worker/model.py`)
+
+| 함수 | 역할 |
+|---|---|
+| `load_model()` | 서버가 켜질 때 `app/main.py`의 lifespan에서 한 번만 모델을 메모리에 올림 |
+| `predict(path)` | 이미지 경로를 받아 폐렴 여부와 confidence 반환 |
+| `make_heatmap(path)` | Grad-CAM 히트맵 이미지 반환 |
+| `MODEL_NAME` | DB `ai_model`에 저장할 이름. 모델을 바꾸면 이름도 바꿔야 새로 예측함 |
+
+- 요청마다 모델 파일을 읽으면 3초 안에 응답하기 어려워서, 서버 시작 시 한 번만 불러옵니다.
+- 가중치만 저장한 파일(`state_dict`)을 쓰고, `torch.load(..., map_location="cpu", weights_only=True)`로 불러옵니다. `weights_only=True`는 파일 안의 코드가 실행되지 않게 합니다.
+- 전처리(크기, 흑백/컬러, 정규화)는 학습 때와 똑같이 맞춥니다. 다르면 결과가 틀어집니다.
+- 출력 2개를 `softmax`한 뒤 1번 값을 폐렴 확률로 보고, 기준값 0.5 이상이면 폐렴으로 판정합니다.
+
+### 모델 평가 기준 (NFR-PRED-001)
+
+| 지표 | 기준 | 계산식 |
+|---|---|---|
+| Recall (민감도) | 0.90 이상 (필수) | TP / (TP + FN) |
+| Accuracy | 0.80 이상 (보조) | (TP + TN) / 전체 |
+
+- 폐렴 환자를 정상으로 판정하는 FN이 가장 위험해서 Recall을 우선으로 봅니다.
+- 학습에 쓰지 않은 검증 데이터로 혼동행렬을 만들어 두 지표를 계산합니다.
+
+### API 19. AI 폐렴 예측
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 진료기록에 저장된 X-Ray 이미지로 폐렴 여부를 예측한다 (REQ-PRED-001) |
+| 요청 | `POST /api/v1/medical-records/{record_id}/predict`, 본문 없음 |
+| 권한 | `StaffUser` |
+| 성공 | 201 새로 예측해서 저장 / 200 같은 진료기록 + 같은 모델의 저장된 결과를 그대로 반환 |
+
+| 실패 | 응답 |
+|---|---|
+| 403 | `관리자 승인 후 이용할 수 있습니다.` |
+| 404 | `진료 기록을 찾을 수 없습니다.` / `X-Ray 이미지 파일을 찾을 수 없습니다.` |
+| 503 | `AI 모델이 준비되지 않았습니다.` |
+
+처리 순서:
+
+1. 진료기록과 X-Ray 이미지를 조회합니다.
+2. `record_id` + `ai_model == MODEL_NAME`인 결과가 있으면 추론하지 않고 200으로 돌려줍니다.
+3. 없으면 이미지 경로를 구해 `predict()`를 호출합니다.
+4. `make_heatmap()`으로 히트맵을 만들어 `media/heatmap/{uuid}.png`로 저장합니다.
+5. `ai_analysis_results`에 저장하고 201로 응답합니다. DB 저장이 실패하면 히트맵 파일을 지웁니다.
+
+- `predict()`는 CPU를 쓰는 일반 함수라 그대로 부르면 그동안 서버 전체가 멈춥니다. `await run_in_threadpool(predict, path)`로 따로 돌립니다.
+- 200과 201은 `Response` 매개변수의 `status_code`를 바꿔서 구분합니다.
+
+### API 20. AI 예측 결과 목록
+
+| 항목 | 내용 |
+|---|---|
+| 설명 | 진료기록에 대해 수행된 예측 결과를 목록으로 조회한다 (REQ-PRED-002) |
+| 요청 | `GET /api/v1/medical-records/{record_id}/analyses` |
+| 성공 | 200 `list[AIAnalysisResponse]`, 최신순 |
+| 실패 | 404 `진료 기록을 찾을 수 없습니다.` |
+
+- 진료기록은 있는데 결과가 없으면 `[]`을 주고, 프론트는 "저장된 예측 결과가 없습니다."를 보여줍니다.
+- 이 API가 없으면 진료기록 상세 화면이 "Not Found" 알림과 함께 제대로 그려지지 않습니다.
+
+---
+
+## 8. 요구사항과 다르게 결정한 부분
+
+| 항목 | 요구사항 | 결정 | 이유 |
+|---|---|---|---|
+| 회원 탈퇴 | DB에서 회원 정보 즉시 삭제 (REQ-USER-009) | 삭제 표시 + 개인정보 즉시 삭제 | `xray_images.uploader_id`가 회원을 참조해 행을 지우면 X-Ray를 누가 올렸는지 기록이 사라짐. 이메일·전화번호·이름·비밀번호를 지워 요구사항 취지를 지킴 |
+| 환자 삭제 | 관련 데이터 함께 영구 삭제 (REQ-PTNT-005) | 요구사항대로 행과 파일 모두 삭제 | 요구사항에 "영구 삭제"가 명시되어 있고, 환자 정보와 X-Ray는 민감한 의료 개인정보 |
+| 사내 의료인 | "사내 의료인 역할을 가진 유저" | 부서가 `medical`인 스태프, 또는 어드민 | 권한(role)에는 의료인이 없어서 부서로 판단 |
+| 환자 연락처 이름 | ERD 컬럼 `phone` | API에서는 `phone_number` | 프론트가 `phone_number`로 보내고 읽음 |
+| X-Ray 촬영일시 | DB 필수 값 | 업로드 시각으로 저장 | 프론트에 입력 칸이 없음 |
+| X-Ray 파일 제한 | 형식·크기 제한 없음 | png·jpeg, 10MB 이하 | 큰 파일은 디스크를 채우고 3초 응답을 어렵게 함. 원본 DICOM은 과제 범위 밖 |
+| 예측 결과 재사용 | 같은 모델로 저장된 결과가 있으면 재사용 | `record_id` + `ai_model`이 같으면 재사용 | 모델을 바꿀 때 `MODEL_NAME`도 바꾸면 새로 예측됨 |
+| 히트맵 | 선택 사항 | Grad-CAM으로 생성 | 모델이 판단할 때 본 위치를 보여줘 결과를 해석하기 쉬움 |
+
+### 한계
+
+- 모델은 "정상 / 폐렴" 두 가지로만 답하도록 학습되어, 사진이 흉부 X-Ray인지는 판단하지 못합니다. X-Ray가 아닌 사진을 올려도 높은 confidence로 판정할 수 있습니다.
+- confidence는 "두 답 중 어느 쪽에 더 가까운가"이지 "판단을 얼마나 믿어도 되는가"가 아닙니다.
+- 실제 서비스라면 X-Ray 여부를 먼저 거르는 모델이나, 업로드 단계의 검증이 더 필요합니다.
