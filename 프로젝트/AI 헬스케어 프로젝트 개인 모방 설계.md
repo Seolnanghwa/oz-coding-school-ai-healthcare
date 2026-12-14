@@ -1340,7 +1340,7 @@ async def get_users(admin: AdminUser, db: DBSession):
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
 | patient_id | integer | Y | 환자 ID |
-| chart_number | string | N | 1-50자, 중복 불가. 비우면 `CH-YYYYMMDD-순번`으로 자동 발급 |
+| chart_number | string | N | 1-50자, 중복 불가. 비우면 `CH-YYYYMMDD-0001`(한국 날짜 + 4자리 순번)으로 자동 발급 |
 | symptoms | string | Y | 증상 |
 | xray_image | file | Y | png, jpeg, 10MB 이하 |
 
@@ -1651,6 +1651,176 @@ Git은 합칠 때 세 버전을 비교합니다: 갈라지기 전의 원래 버�
 
 - 진료기록은 있는데 결과가 없으면 `[]`을 주고, 프론트는 "저장된 예측 결과가 없습니다."를 보여줍니다.
 - 이 API가 없으면 진료기록 상세 화면이 "Not Found" 알림과 함께 제대로 그려지지 않습니다.
+
+### 진행 순서
+
+1. `feature/ai-predict-base_YYMMDD` 브랜치에서 설계 문서와 뼈대를 만들어 `develop`에 merge합니다.
+   - `AIAnalysisResponse` 스키마, 빈 apis·services·repositories 파일
+   - `worker/model.py`의 `predict()` 입력·출력(`PredictionResult`)을 먼저 정해, 모델 코드가 끝나기 전에도 API를 만들 수 있게 함
+   - 마이그레이션: `heatmap_url`을 NULL 허용으로 변경 (히트맵이 선택 사항이라)
+2. 뼈대를 받은 뒤 준비합니다.
+   ```bash
+   git pull origin develop
+   uv add torch torchvision pillow   # 처음 추가할 때만. 받는 쪽은 uv sync
+   uv sync
+   uv run alembic upgrade head
+   ```
+   모델 가중치 파일(`.pt`)은 드라이브에서 받아 `worker/models/`에 넣습니다. `.gitignore`에 있어 커밋되지 않고, GitHub는 100MB가 넘는 파일을 막습니다.
+3. 기능별 브랜치에서 작업합니다.
+
+| 브랜치 | 내용 |
+|---|---|
+| `feature/ai-model_YYMMDD` | `worker/model.py` 모델 불러오기, 예측, 사용할 모델 결정 |
+| `feature/ai-heatmap_YYMMDD` | Grad-CAM 히트맵 생성·저장, 환자 삭제 시 히트맵 파일 삭제 |
+| `feature/ai-analyses-list_YYMMDD` | 예측 결과 목록 `GET /analyses` |
+| `feature/ai-predict_YYMMDD` | 폐렴 예측 `POST /predict` + 히트맵 연결 |
+| `feature/ai-front-test_YYMMDD` | 프론트 결과 표에 ID·히트맵 열 추가, 자동 테스트 |
+
+4. 진료기록 상세 화면에서 `AI 예측 결과보기` → 결과 목록까지 확인한 뒤 `develop → main` PR로 반영합니다.
+
+### 코드 구조
+
+```
+worker/
+├── model.py                       # load_model, predict, make_heatmap, MODEL_NAME
+└── models/                        # 모델 가중치 (.pt), 커밋 안 함
+app/
+├── main.py                        # + lifespan에서 load_model(), ai_analysis_router 등록
+├── core/files.py                  # + media_url_to_path, save_heatmap_image
+├── models/ai_analysis_results.py  # heatmap_url NULL 허용
+├── schemas/ai_analyses.py         # AIAnalysisResponse
+├── repositories/ai_analyses.py    # 저장된 결과 조회·저장, 목록 조회
+├── services/ai_analyses.py        # 예측, 목록
+└── apis/ai_analyses.py            # /medical-records/{record_id}/predict, /analyses
+static/pages.js                    # 예측 결과 표에 ID·히트맵 열 추가
+tests/test_ai_analyses.py          # 자동 테스트
+```
+
+- 주소는 진료기록 아래(`/medical-records/...`)지만 파일은 `ai_analyses.py`로 따로 둡니다. 진료기록 코드와 한 파일에 몰리지 않게 하기 위함입니다.
+
+**서버 시작 시 모델 불러오기 (`app/main.py`)**
+
+```python
+from contextlib import asynccontextmanager
+
+from worker.model import load_model
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    load_model()     # 서버가 켜질 때 한 번만
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+```
+
+- 모델 파일이 없어도 서버는 켜지고, 예측 요청만 503 `AI 모델이 준비되지 않았습니다.`로 응답합니다.
+
+**`worker/model.py` 함수**
+
+| 함수 | 하는 일 |
+|---|---|
+| `build_model()` | 학습 때와 같은 구조를 만들고 마지막 층을 출력 2개로 교체. `weights=None`으로 사전학습 가중치는 받지 않음 |
+| `load_model()` | `.pt` 파일을 CPU로 불러와 `eval()` 후 전역 변수에 저장 |
+| 전처리 | 학습 노트북의 `transforms.Compose([...])`와 똑같이 (크기, 채널 수, 정규화) |
+| `predict(image_path)` | 폐렴 확률을 구해 기준값 0.5 이상이면 폐렴 |
+| `make_heatmap(image_path)` | Grad-CAM 히트맵 이미지 반환 |
+
+### 모델 고르기
+
+| 기준 | 내용 |
+|---|---|
+| 성능 | Recall 0.90 이상, Accuracy 0.80 이상 (NFR-PRED-001) |
+| 속도 | CPU에서 사진 1장 예측 + 히트맵 + 저장까지 3초 안 (NFR-PRED-002) |
+| 서버 적용 | 가중치 파일이 있고, PyTorch로 불러올 수 있는지 (Keras 모델은 TensorFlow가 따로 필요) |
+| 크기 | 파일 크기와 메모리 |
+
+- 비교 점수는 모두 같은 test 데이터로 채점된 공식 점수(리더보드)를 기준으로 봅니다.
+- 검증 점수는 나누는 방법에 따라 부풀려집니다. 같은 환자의 사진이 학습과 검증에 섞이면 검증이 쉬워집니다.
+- 여러 모델·여러 fold를 앙상블하면 점수는 조금 오르지만 CPU에서 3초를 넘을 수 있습니다. 예측 시간을 직접 재고, 정확도를 거의 잃지 않는 선에서 모델 수를 줄입니다.
+- 구성을 바꾸면 `MODEL_NAME`도 바꿔야 새 모델로 다시 예측됩니다 (예: `resnet18_v1` → `resnet18_v2`).
+
+### 히트맵 (Grad-CAM)
+
+모델이 사진의 어디를 보고 판단했는지 보여주는 이미지입니다.
+
+1. 마지막 합성곱 블록에 훅(hook)을 걸어 특징맵과 기울기를 꺼냅니다.
+2. 예측한 쪽 점수로 `backward()`를 합니다.
+3. 기울기 평균 × 특징맵으로 작은 지도를 만들고, 224×224로 키워 사진 위에 빨간색으로 겹칩니다.
+4. `save_heatmap_image`로 `media/heatmap/{uuid}.png`에 저장하고 주소를 `heatmap_url`에 넣습니다.
+
+| 결정 | 이유 |
+|---|---|
+| 모델이 본 224×224 사진 위에 그림 | 전처리(자르기·늘리기)를 원본 좌표로 되돌리기 복잡함 |
+| `threading.Lock`으로 한 번에 하나씩 | 같은 모델에 훅이 겹쳐 걸리면 값이 섞임 |
+| 훅 제거는 `try/finally` | 중간에 에러가 나도 훅이 남지 않게 |
+| 예측은 `no_grad`, 히트맵은 `enable_grad` | 예측에는 기울기가 필요 없고, Grad-CAM은 기울기가 필요 |
+| 환자 삭제 시 히트맵 파일도 삭제 | 파일을 만드는 기능을 추가하면 지우는 곳도 같이 고쳐야 서버에 사진이 남지 않음 |
+
+### 테스트
+
+**자동 테스트 (`tests/test_ai_analyses.py`)**
+
+실제 MySQL, 모델 파일, 파일 저장은 가짜(mock)로 바꾸고, API → 인증 의존성 → 서비스 → 응답 스키마 흐름을 검사합니다. DB 없이 돌아가서 나중에 CI에도 쓸 수 있습니다.
+
+```bash
+uv run pytest -q tests/test_ai_analyses.py   # AI 예측 테스트만
+uv run pytest -q                             # 전체
+```
+
+| # | 시나리오 | 기대 결과 |
+|---|---|---|
+| 1 | 저장된 결과가 없는 진료기록 예측 | 201, 결과 필드·모델명·히트맵 URL·confidence, 예측과 히트맵 생성 1회 |
+| 2 | 예측 직후 같은 기록의 결과 목록 | 200, 방금 저장한 결과 포함 |
+| 3 | 같은 기록을 같은 모델로 다시 예측 | 200, 기존 결과 반환, 추론과 DB 저장은 다시 하지 않음 |
+| 4 | 인증 없이 목록 조회 | 401 |
+| 5 | 대기자가 목록 조회 | 403 `관리자 승인 후 이용할 수 있습니다.` |
+| 6 | 없는 진료기록 예측 | 404 `진료 기록을 찾을 수 없습니다.` |
+| 7 | X-Ray 기록이나 실제 파일이 없음 | 404 `X-Ray 이미지 파일을 찾을 수 없습니다.` |
+| 8 | 모델이 준비되지 않음 | 503 `AI 모델이 준비되지 않았습니다.` |
+| 9 | 결과가 아직 없는 진료기록의 목록 | 200 `[]` |
+| 10 | 없는 진료기록의 목록 | 404 |
+
+**화면 수동 확인 (실제 모델 사용)**
+
+1. `uv run fastapi dev app/main.py`로 서버를 켜고 승인된 회원으로 로그인합니다.
+2. 진료기록에 png·jpeg X-Ray가 등록되어 있는지 확인합니다.
+3. 진료기록 상세 페이지에서 AI 예측을 요청합니다.
+4. 첫 요청은 201, 같은 기록을 다시 요청하면 200(같은 결과 ID)인지 확인합니다.
+5. 폐렴 여부, confidence(0~100), 모델 이름, 히트맵 썸네일을 확인합니다. 썸네일을 누르면 새 탭에서 원본이 열립니다.
+6. 결과 목록이 최신순인지 확인합니다.
+7. 환자를 삭제하면 DB 결과, X-Ray, 히트맵 파일이 모두 지워지는지 확인합니다.
+
+> 실제 모델의 출력은 사진과 가중치에 따라 다릅니다. 정답 판정이 아니라 응답 형식, 상태 코드, 저장과 재사용 동작을 확인합니다.
+
+| 추가로 확인할 것 | 기대 결과 |
+|---|---|
+| 응답 시간 | 새 예측 약 1초, 재사용은 추론이 없어 수십 ms |
+| 동시에 여러 번 예측 | 모두 성공, 훅이 남지 않음 |
+| 삭제 표시된 결과만 있을 때 예측 | 재사용하지 않고 201로 새로 예측 (조회 조건에 `is_deleted.is_(False)`) |
+| DB 저장 실패 | 방금 만든 히트맵 파일이 남지 않음 |
+
+### 통합 테스트 후 개선
+
+| 문제 | 해결 |
+|---|---|
+| 화면 시각이 9시간 이르게 보임 | 응답의 `created_at`, `updated_at`을 `...Z`(UTC 표시)로 내보내면 브라우저가 한국 시각으로 바꿔 보여줌. `app/schemas/common.py`의 `UTCDatetime` 타입을 응답 스키마에 적용 |
+| pull 후 히트맵 칸이 안 보임 | 브라우저가 예전 JS를 캐시함. `index.html`의 JS·CSS 주소에 `?v=7`처럼 버전을 붙이고, 프론트를 고칠 때마다 숫자를 올림 |
+| 차트 번호가 겹치거나 형식이 제각각 | 비우면 서버가 `CH-YYYYMMDD-0001`(한국 날짜 + 4자리 순번)로 발급. UTC로 만들면 오전 0~9시 등록이 전날 번호를 받음 |
+| pytest 경고 | `declarative_base`를 `sqlalchemy.orm`에서 import |
+| 이전 버튼 이름이 모호함 | `환자 목록으로`, `진료 기록 목록으로`처럼 어디로 가는지 드러나게 |
+| macOS의 `.DS_Store`가 미추적 파일로 보임 | `.gitignore`에 추가 |
+
+### 진행하며 알게 된 점
+
+- `.pt`, `.pth`는 학습이 끝난 모델의 가중치를 저장한 파일입니다. `state_dict`로 저장하면 구조 코드가 따로 있어야 하고, 학습 때와 구조가 한 줄이라도 다르면 `load_state_dict`에서 에러가 납니다.
+- 서버의 전처리는 학습 때와 똑같아야 합니다. 정규화를 하나만 더 넣어도 정확도가 크게 떨어집니다.
+- 노트북 점수와 서버 조건은 다릅니다. 서버에서는 응답 시간, 파일 크기, 메모리도 기준입니다.
+- 학습 노트북을 통째로 옮기지 않습니다. 서버에는 모델 구조, 전처리, 예측만 필요합니다.
+- CPU를 많이 쓰는 함수는 `async` 서버를 멈추게 합니다. `run_in_threadpool`로 따로 돌립니다.
+- 모델은 배운 것 밖의 질문에도 답을 냅니다. 결과 화면에 "참고용" 안내를 두는 것이 좋습니다.
+- 커밋 메시지는 한글로, `feat: ` 뒤 띄어쓰기를 맞춥니다. 반환 타입을 적었으면 `response_model=`은 중복이라 빼서 한 가지 방식으로 통일합니다.
 
 ---
 
