@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "숨 한모금",
+    "slug": "sum-hanmogeum",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#FAF8FF",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "bundler": "metro",
+      "name": "숨 한모금 · 금연 명상 뇌과학",
+      "themeColor": "#7B5BE0",
+      "backgroundColor": "#FAF8FF"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "scheme": "sumhanmogeum"
+  }
+}

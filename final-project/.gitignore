@@ -1,0 +1,16 @@
+# 비밀값: .env 는 절대 올리지 않음 (.env.example 만 올림)
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.db
+
+# Node / Expo
+node_modules/
+dist/
+.expo/
