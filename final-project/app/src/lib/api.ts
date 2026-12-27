@@ -1,6 +1,7 @@
 // 서버 주소는 공개값(EXPO_PUBLIC_*)만 앱에 넣는다. 비밀키는 절대 앱에 넣지 않는다(NFR-08).
 import { getToken } from './session';
 
+// 비워 두면('') 같은 도메인의 /api/v1 로 호출한다(EC2 Nginx 구성)
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
 
 export class ApiError extends Error {

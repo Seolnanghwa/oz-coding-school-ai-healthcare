@@ -38,6 +38,13 @@ npx expo start --web                     # http://localhost:8081
 - 시연 날 날짜를 맞추려면: `POST /api/v1/admin/seed` (헤더 `X-Admin-Key: <ADMIN_KEY>`) → 가상 계정만 지우고 다시 만든다.
 - 로컬: `python -m app.seed` (가상 사용자만 새로) / `python -m app.seed --reset` (모든 표 새로)
 
+## AI 기능 — 1주 돌아보기 한마디
+
+- `GET /api/v1/records/ai-review` · 서버가 지난 1주 **숫자만**(피움·넣어 둠·3분 더·명상 분·자주 피운 시각) Claude Haiku에 보내 한마디 + 제안 한 가지를 받는다.
+- 도구 사용(tool use)으로 정해 둔 JSON 형식으로 받고, 사용자마다 **하루 1번만** 만들어 `reports` 표에 저장(비용 절약).
+- 키는 서버 환경 변수 `ANTHROPIC_API_KEY` 에만. 키가 없거나 호출이 실패하면 규칙으로 만든 문장으로 대신한다.
+- 이름 · 이메일 · 장소 · 함께한 사람 이름은 보내지 않는다.
+
 ## 배포
 
 | 대상 | 서비스 | 설정 |
@@ -45,6 +52,7 @@ npx expo start --web                     # http://localhost:8081
 | DB | Neon (PostgreSQL, 싱가포르) | 연결 주소를 서버의 `DATABASE_URL` 에 넣음 |
 | 서버 | Render (싱가포르) | 저장소 루트의 `render.yaml` (Blueprint). 직접 넣을 값: `DATABASE_URL`, `CORS_ORIGINS`. `JWT_SECRET` · `ADMIN_KEY` 는 Render가 자동 생성 |
 | 앱 웹 | Vercel | Root Directory `final-project/app`, 환경 변수 `EXPO_PUBLIC_API_URL` = 서버 주소 |
+| (대안) EC2 | Docker Compose: Nginx + FastAPI + PostgreSQL | `deploy/README.md` (과정 가이드 6장과 같은 구성) |
 
 ## 화면 (앱)
 

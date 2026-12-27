@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     seed_on_start: bool = False
     # 가상 데이터를 다시 만드는 관리자 키(시연 당일 날짜 맞추기용). 비어 있으면 관리자 API 꺼짐
     admin_key: str = ""
+    # AI 돌아보기 (운영진이 준 Claude API 키는 서버 환경 변수에만). 키가 없으면 정해 둔 문장으로 대신한다
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-haiku-5-5"
 
     @property
     def cors_list(self) -> list[str]:

@@ -4,9 +4,10 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from ..common import MOOD_LABEL, RATIO_LABEL, kst, kst_day_range, ok, today_kst
+from ..ai import ai_review
+from ..common import MOOD_LABEL, RATIO_LABEL, STAGE_LABEL, kst, kst_day_range, ok, today_kst
 from ..db import get_db
-from ..models import Purchase, ReceivedCigarette, SmokingEvent, User
+from ..models import Purchase, ReceivedCigarette, Report, SmokingEvent, User, UserSettings
 from ..security import current_user
 from ..stats import counts, events_between, sessions_between, summary
 
@@ -65,8 +66,7 @@ def records_list(type: str = "ALL", days: int = Query(14, ge=1, le=90), u: User 
     return ok({"days": [{"date": d, "items": items} for d, items in days_out.items()]})
 
 
-@router.get("/weekly-review", summary="1주 돌아보기 (FR-509)")
-def weekly(u: User = Depends(current_user), db: Session = Depends(get_db)):
+def weekly_data(db: Session, u: User) -> dict:
     _, e = kst_day_range(today_kst())
     s = e - timedelta(days=7)
     now = counts(events_between(db, u.id, s, e), sessions_between(db, u.id, s, e))
@@ -74,11 +74,32 @@ def weekly(u: User = Depends(current_user), db: Session = Depends(get_db)):
     evs = [x for x in events_between(db, u.id, s, e) if x.smoked_ratio]
     left = {"ONE_THIRD": 2 / 3, "TWO_THIRDS": 1 / 3, "FULL": 0.0}
     sm = summary(db, u.id, "WEEK")
-    return ok({"smoked": {"now": now["smoked"], "prev": prev["smoked"]}, "kept": {"now": now["kept"], "prev": prev["kept"]},
-               "extend_count": {"now": now["extended"], "prev": prev["extended"]},
-               "meditation_min": {"now": now["meditation_min"], "prev": prev["meditation_min"]},
-               "butt_left_avg": round(sum(left[x.smoked_ratio] for x in evs) / len(evs), 2) if evs else None,
-               "top_hours": sm["top_hours"], "alert_suggested": bool(sm["top_hours"])})
+    return {"smoked": {"now": now["smoked"], "prev": prev["smoked"]}, "kept": {"now": now["kept"], "prev": prev["kept"]},
+            "extend_count": {"now": now["extended"], "prev": prev["extended"]},
+            "meditation_min": {"now": now["meditation_min"], "prev": prev["meditation_min"]},
+            "butt_left_avg": round(sum(left[x.smoked_ratio] for x in evs) / len(evs), 2) if evs else None,
+            "top_hours": sm["top_hours"], "alert_suggested": bool(sm["top_hours"])}
+
+
+@router.get("/weekly-review", summary="1주 돌아보기 (FR-509)")
+def weekly(u: User = Depends(current_user), db: Session = Depends(get_db)):
+    return ok(weekly_data(db, u))
+
+
+@router.get("/ai-review", summary="AI 1주 돌아보기 한마디 (Claude Haiku, 하루 1번 생성·저장)")
+def ai_weekly(refresh: bool = False, u: User = Depends(current_user), db: Session = Depends(get_db)):
+    start, end = kst_day_range(today_kst())
+    rep = db.scalar(select(Report).where(Report.user_id == u.id, Report.period_type == "AI_DAILY", Report.period_start == start))
+    if rep and not refresh:
+        return ok({**rep.summary_json, "cached": True, "generated_at": kst(rep.period_start).date().isoformat()})
+    st = db.scalar(select(UserSettings).where(UserSettings.user_id == u.id))
+    data = ai_review(weekly_data(db, u), STAGE_LABEL[st.current_stage if st else "RECORD"])
+    if rep:
+        rep.summary_json = data
+    else:
+        db.add(Report(user_id=u.id, period_type="AI_DAILY", period_start=start, period_end=end, summary_json=data))
+    db.commit()
+    return ok({**data, "cached": False, "generated_at": today_kst().isoformat()})
 
 
 @router.get("/butts", summary="꽁초 모아 보기 (FR-508)")
