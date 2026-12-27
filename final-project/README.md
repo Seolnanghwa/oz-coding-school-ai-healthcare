@@ -49,8 +49,8 @@ npx expo start --web                     # http://localhost:8081
 
 | 대상 | 서비스 | 설정 |
 |---|---|---|
-| DB | Render PostgreSQL (무료, 싱가포르) | render.yaml 이 DB를 만들고 `DATABASE_URL` 을 자동 연결 (무료 DB는 30일 뒤 만료 — 시연용) |
-| 서버 | Render (싱가포르) | 저장소 루트의 `render.yaml` (Blueprint). 직접 넣을 값: `CORS_ORIGINS`. `JWT_SECRET` · `ADMIN_KEY` 는 Render가 자동 생성 |
+| DB | Neon (PostgreSQL, 싱가포르) | 연결 주소를 Render 의 `DATABASE_URL` 에 직접 넣음 |
+| 서버 | Render (싱가포르) | 저장소 루트의 `render.yaml` (Blueprint). 직접 넣을 값: `DATABASE_URL`, `CORS_ORIGINS`. `JWT_SECRET` · `ADMIN_KEY` 는 Render가 자동 생성 |
 | 앱 웹 | Vercel | Root Directory `final-project/app`, 환경 변수 `EXPO_PUBLIC_API_URL` = 서버 주소 |
 | (대안) EC2 | Docker Compose: Nginx + FastAPI + PostgreSQL | `deploy/README.md` (과정 가이드 6장과 같은 구성) |
 
