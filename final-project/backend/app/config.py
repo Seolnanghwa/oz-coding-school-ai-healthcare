@@ -10,6 +10,15 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./local.db"
     # 쉼표로 구분한 허용 주소. 예: https://sum-hanmogeum.vercel.app,http://localhost:8081
     cors_origins: str = "http://localhost:8081,http://localhost:19006"
+    # 토큰 서명 키 — 배포 서버에서는 반드시 긴 임의 문자열로 바꿈(환경 변수 JWT_SECRET)
+    jwt_secret: str = "dev-only-change-me"
+    access_token_minutes: int = 60 * 24 * 7
+    # 시연 계정 비밀번호(가상 데이터용). 배포 시 환경 변수 DEMO_PASSWORD 로 바꿀 수 있음
+    demo_password: str = "sum1234!"
+    # 가상 데이터: 서버가 켜질 때 가상 사용자가 없으면 자동으로 만든다(1 = 켬)
+    seed_on_start: bool = False
+    # 가상 데이터를 다시 만드는 관리자 키(시연 당일 날짜 맞추기용). 비어 있으면 관리자 API 꺼짐
+    admin_key: str = ""
 
     @property
     def cors_list(self) -> list[str]:

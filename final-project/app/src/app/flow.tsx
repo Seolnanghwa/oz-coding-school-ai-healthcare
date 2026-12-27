@@ -1,0 +1,283 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { DEEP, Orb, T33 } from '../components/Orb';
+import { Stamp } from '../components/Stamp';
+import { Btn, Chip, ErrorText, H1, P, Screen } from '../components/ui';
+import { api } from '../lib/api';
+import { AFTER_MOOD } from '../lib/labels';
+import { C, F } from '../lib/theme';
+
+type Step = 'TAKE_PACK' | 'SHOOT_PACK' | 'SHOOT_ONE' | 'ASK_WANT' | 'DEEP' | 'ASK_EXTEND' | 'MED' | 'MOOD' | 'SMOKE_OK' | 'CHOOSE' |
+  'SMOKING' | 'BUTT' | 'HELD' | 'ONE_MORE' | 'WELL';
+
+const MED_SEC = 180;
+
+/** 흡연 흐름 F-02 ~ F-15 (화면 번호는 04 와이어프레임). 촬영 칸은 카메라 연결 전까지 눌러서 넘어간다. */
+export default function Flow() {
+  const { entry = 'CENTER_BUTTON' } = useLocalSearchParams<{ entry?: string }>();
+  const [step, setStep] = useState<Step>(entry === 'NOT_YET' ? 'TAKE_PACK' : entry === 'TAKEN_OUT' ? 'SHOOT_PACK' : 'ASK_WANT');
+  const [eid, setEid] = useState<number | null>(null);
+  const [comps, setComps] = useState<any[]>([]);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [sid, setSid] = useState<number | null>(null);
+  const [left, setLeft] = useState(MED_SEC);
+  const [breaths, setBreaths] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+  const [ratio, setRatio] = useState<string | null>(null);
+  const medStart = useRef(0);
+  const wanted = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    api('/smoking-events', { body: { entry_type: entry, client_id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` } })
+      .then((r) => setEid(r.event_id)).catch((e) => setErr(e.message));
+    api('/companions').then((r) => setComps(r.items)).catch(() => {});
+  }, []);
+
+  // 명상 남은 시간 · 흡연 중 지난 시간
+  useEffect(() => {
+    if (step !== 'MED' && step !== 'SMOKING') return;
+    const t = setInterval(() => {
+      if (step === 'MED') setLeft((v) => (v <= 1 ? 0 : v - 1));
+      else setElapsed((v) => v + 1);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [step]);
+  useEffect(() => { if (step === 'MED' && left === 0) endMed(); }, [left, step]);
+
+  const call = async (path: string, method: string, body?: any) => {
+    try {
+      return await api(path, { method, body });
+    } catch (e: any) {
+      setErr(e.message);
+      return null;
+    }
+  };
+
+  const saveCompanions = () => eid && call(`/smoking-events/${eid}/companions`, 'PATCH', {
+    companion_context: picked.length ? 'WITH_OTHERS' : 'ALONE', companion_ids: picked,
+  });
+  const startMed = async (trigger = 'CRAVING_FLOW') => {
+    const r = await call('/meditation-sessions', 'POST', { trigger_type: trigger, mode: 'BREATHING', pattern_code: 'T33', smoking_event_id: eid, planned_sec: MED_SEC });
+    setSid(r?.session_id ?? null);
+    setLeft(MED_SEC);
+    setBreaths(0);
+    medStart.current = Date.now();
+    setStep('MED');
+  };
+  const endMed = () => setStep('MOOD');
+  const saveMood = async (mood: string) => {
+    if (sid) await call(`/meditation-sessions/${sid}`, 'PATCH', { actual_sec: Math.round((Date.now() - medStart.current) / 1000), is_completed: true, breath_count: breaths, after_mood: mood });
+    setStep('SMOKE_OK');
+  };
+  const keep = async () => {
+    await call(`/smoking-events/${eid}/outcome`, 'PATCH', { outcome: 'NOT_SMOKED' });
+    setStep('HELD');
+  };
+  const smoke = async () => {
+    await call(`/smoking-events/${eid}/lit`, 'PATCH');
+    setElapsed(0);
+    setStep('SMOKING');
+  };
+  const butt = async (finish: string) => {
+    const r = await call(`/smoking-events/${eid}/butt`, 'POST', { finish_type: finish });
+    setRatio(r?.label ?? null);
+    setStep('WELL');
+  };
+
+  const top = (
+    <View style={st.top}>
+      <Pressable onPress={() => router.back()}><Text style={st.close}>✕ 멈추기</Text></Pressable>
+      <Text style={st.close}>{err ? '' : eid ? '기록 중' : '시작하는 중'}</Text>
+    </View>
+  );
+
+  const Finder = ({ label, onShot }: { label: string; onShot: () => void }) => (
+    <>
+      <View style={st.finder}><Text style={st.finderText}>{label}{'\n'}(카메라는 다음 업데이트에서 연결돼요)</Text></View>
+      <Pressable accessibilityRole="button" accessibilityLabel="촬영" onPress={onShot} style={st.shutter}><View style={st.shutterIn} /></Pressable>
+    </>
+  );
+
+  let body: React.ReactElement;
+  switch (step) {
+    case 'TAKE_PACK':
+      body = (<><H1>담뱃갑 꺼내세요.</H1><View style={{ flex: 1 }} /><Btn title="꺼냈어요" onPress={() => setStep('SHOOT_PACK')} /></>);
+      break;
+    case 'SHOOT_PACK':
+      body = (<><H1>담뱃갑 촬영합니다.</H1><Finder label="담뱃갑을 네모 안에" onShot={() => setStep('SHOOT_ONE')} /></>);
+      break;
+    case 'SHOOT_ONE':
+      body = (
+        <>
+          <H1>{'담배 한 개비 꺼냅니다.\n한 개비 촬영하세요.'}</H1>
+          <Finder label="한 개비를 세로로" onShot={async () => { await saveCompanions(); setStep('ASK_WANT'); }} />
+          <Text style={st.label}>누구와</Text>
+          <View style={st.chips}>
+            <Chip label="혼자" on={!picked.length} onPress={() => setPicked([])} />
+            {comps.map((c) => <Chip key={c.id} label={c.nickname} on={picked.includes(c.id)} onPress={() => setPicked(picked.includes(c.id) ? picked.filter((x) => x !== c.id) : [...picked, c.id])} />)}
+          </View>
+          <Btn title="담배를 넣었습니다. 나중에 피겠습니다." kind="ghost" onPress={async () => { await saveCompanions(); keep(); }} />
+        </>
+      );
+      break;
+    case 'ASK_WANT':
+      body = (
+        <>
+          <H1>{'담배\n피우고 싶으신가요?'}</H1>
+          <View style={{ flex: 1 }} />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Btn title="아니요" kind="soft" style={{ flex: 1 }} onPress={() => { wanted.current = false; setStep('DEEP'); }} />
+            <Btn title="네" style={{ flex: 1 }} onPress={() => { wanted.current = true; setStep('DEEP'); }} />
+          </View>
+        </>
+      );
+      break;
+    case 'DEEP':
+      body = (
+        <>
+          <Text style={st.label}>심호흡 {Math.min(breaths + 1, 3)} / 3 · 들숨 3초 · 날숨 7초</Text>
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <Orb pattern={DEEP} breaths={3} onBreath={setBreaths} cueIn="가슴 깊이, 크게 들이마십니다" cueOut="천천히 길게 내쉽니다"
+              onDone={async () => { await call(`/smoking-events/${eid}/craving`, 'PATCH', { wants_to_smoke: wanted.current, deep_breath_done: true }); setStep('ASK_EXTEND'); }} />
+          </View>
+          <P style={{ textAlign: 'center' }}>{'피우고 싶다면 잠시 멈추고,\n심호흡 3번 하고 피우겠습니다.'}</P>
+        </>
+      );
+      break;
+    case 'ASK_EXTEND':
+      body = (
+        <>
+          <H1>{'이어서 3분\n더 지속할까요?'}</H1>
+          <View style={{ flex: 1 }} />
+          <Btn title="네, 이어가기" onPress={async () => { await call(`/smoking-events/${eid}/extend`, 'PATCH', { extended: true }); startMed(); }} />
+          <Btn title="아니오, 여기서 멈추기" kind="ghost" onPress={async () => { await call(`/smoking-events/${eid}/extend`, 'PATCH', { extended: false }); setStep('CHOOSE'); }} />
+        </>
+      );
+      break;
+    case 'MED':
+      body = (
+        <>
+          <Text style={st.label}>호흡 명상 · 남은 {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</Text>
+          <View style={{ flex: 1, justifyContent: 'center' }}><Orb pattern={T33} onBreath={setBreaths} /></View>
+          <Btn title="여기서 마치기" kind="soft" onPress={endMed} />
+        </>
+      );
+      break;
+    case 'MOOD':
+      body = (
+        <>
+          <H1>명상을 마쳤어요</H1>
+          <P muted>숨 {breaths}번 · 지금 마음은 어떤가요?</P>
+          <View style={st.chips}>{AFTER_MOOD.map((m) => <Chip key={m.code} label={m.label} onPress={() => saveMood(m.code)} />)}</View>
+        </>
+      );
+      break;
+    case 'SMOKE_OK':
+      body = (
+        <>
+          <H1>{'이제 담배\n피워도 좋습니다.'}</H1>
+          <View style={{ flex: 1 }} />
+          <Btn title="피우기" onPress={smoke} />
+          <Btn title="명상 한 번 더 하고 정할게요" kind="soft" onPress={() => startMed()} />
+          <Btn title="넣어 두기" kind="ghost" onPress={keep} />
+        </>
+      );
+      break;
+    case 'CHOOSE':
+      body = (
+        <>
+          <H1>어떻게 할까요?</H1>
+          <View style={{ flex: 1 }} />
+          <Btn title="지금 피우기" onPress={smoke} />
+          <Btn title="조금 기다리기 (3분 명상)" kind="soft" onPress={() => startMed()} />
+          <Btn title="넣어 두기" kind="ghost" onPress={keep} />
+        </>
+      );
+      break;
+    case 'SMOKING':
+      body = (
+        <>
+          <H1>담뱃불 붙이세요.</H1>
+          <Text style={st.timer}>{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</Text>
+          <P muted style={{ textAlign: 'center' }}>{elapsed >= 50 ? '특별한 맛 없다면\n담뱃불 꺼도 좋습니다.' : elapsed >= 5 ? '배경음악이 흐르고 있어요' : '불 붙인 뒤 지난 시간'}</P>
+          <View style={{ flex: 1 }} />
+          <Btn title="다 피웠어요 · 꽁초 촬영" onPress={() => setStep('BUTT')} />
+        </>
+      );
+      break;
+    case 'BUTT':
+      body = (
+        <>
+          <H1>{'다 피웠다면\n꽁초 촬영합니다.'}</H1>
+          <Finder label="꽁초를 네모 안에" onShot={() => butt('DONE')} />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Btn title="다 피웠어요" kind="soft" style={{ flex: 1 }} onPress={() => butt('DONE')} />
+            <Btn title="중간에 껐어요" kind="soft" style={{ flex: 1 }} onPress={() => butt('STUBBED')} />
+          </View>
+        </>
+      );
+      break;
+    case 'HELD':
+      body = (
+        <>
+          <View style={{ flex: 1, justifyContent: 'center', gap: 22 }}>
+            <Stamp text="참 잘 참았습니다" />
+            <H1 style={{ textAlign: 'center' }}>참 잘 참았습니다.</H1>
+          </View>
+          <Text style={st.label}>숨 한모금 한 번 더 할까요?</Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Btn title="아니오" kind="soft" style={{ flex: 1 }} onPress={async () => { await call(`/smoking-events/${eid}/one-more`, 'PATCH', { one_more: false }); setStep('WELL'); }} />
+            <Btn title="네" style={{ flex: 1 }} onPress={async () => { const r = await call(`/smoking-events/${eid}/one-more`, 'PATCH', { one_more: true, duration_sec: 180 }); setSid(r?.session_id ?? null); setStep('ONE_MORE'); }} />
+          </View>
+        </>
+      );
+      break;
+    case 'ONE_MORE':
+      body = (
+        <>
+          <Text style={st.label}>숨 한모금 한 번 더 · 심호흡 3번</Text>
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <Orb pattern={DEEP} breaths={3} cueIn="가슴 깊이, 크게 들이마십니다" cueOut="천천히 길게 내쉽니다"
+              onDone={async () => { if (sid) await call(`/meditation-sessions/${sid}`, 'PATCH', { actual_sec: 30, is_completed: true, breath_count: 3, after_mood: 'CALM' }); setStep('WELL'); }} />
+          </View>
+        </>
+      );
+      break;
+    case 'WELL':
+    default:
+      body = (
+        <>
+          <View style={{ flex: 1, justifyContent: 'center', gap: 22 }}>
+            <Stamp text="참 잘 하셨습니다" />
+            <H1 style={{ textAlign: 'center' }}>참 잘 하셨습니다.</H1>
+            {ratio ? <P muted style={{ textAlign: 'center' }}>꽁초 판정 · {ratio}</P> : null}
+          </View>
+          <Btn title="홈으로" onPress={() => router.replace('/(tabs)')} />
+          <Btn title="흡연 기록 보기" kind="ghost" onPress={() => router.replace('/(tabs)/records')} />
+        </>
+      );
+  }
+
+  return (
+    <Screen scroll={false}>
+      {top}
+      <ErrorText msg={err} />
+      {body}
+    </Screen>
+  );
+}
+
+const st = StyleSheet.create({
+  top: { flexDirection: 'row', justifyContent: 'space-between' },
+  close: { fontFamily: F.body, color: C.muted, fontSize: 14 },
+  label: { fontFamily: F.body, color: C.strong, fontWeight: '600', fontSize: 14 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  finder: { flex: 1, minHeight: 220, borderRadius: 20, backgroundColor: '#2A2238', alignItems: 'center', justifyContent: 'center', padding: 24 },
+  finderText: { color: '#CFC2F7', fontFamily: F.body, textAlign: 'center', lineHeight: 22 },
+  shutter: { width: 74, height: 74, borderRadius: 37, borderWidth: 4, borderColor: C.acc, alignSelf: 'center', alignItems: 'center', justifyContent: 'center' },
+  shutterIn: { width: 56, height: 56, borderRadius: 28, backgroundColor: C.acc },
+  timer: { fontFamily: F.title, fontSize: 56, color: C.ink, textAlign: 'center', marginTop: 30 },
+});

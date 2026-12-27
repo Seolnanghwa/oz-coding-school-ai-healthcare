@@ -1,0 +1,120 @@
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from ..common import STAGE_ORDER, ok
+from ..db import get_db
+from ..models import BreathingPattern, Consent, HabitProfile, User, UserSettings
+from ..security import current_user
+
+router = APIRouter(prefix="/me", tags=["첫 설정·내 설정"])
+REQUIRED = {"AGE_19", "TERMS", "PRIVACY", "MEDIA_STORAGE"}
+
+
+class ConsentItem(BaseModel):
+    type: str
+    agreed: bool
+
+
+class ConsentIn(BaseModel):
+    items: list[ConsentItem]
+
+
+class HabitIn(BaseModel):
+    daily_avg: int = Field(ge=0, le=80)
+    product_type: str = "CIGARETTE"
+    usual_times: list[str] = []
+    intent: str = "REDUCE"
+
+
+class SettingsPatch(BaseModel):
+    meditation_mode: str | None = None
+    default_duration_sec: int | None = Field(default=None, ge=60, le=3600)
+    pattern_code: str | None = None
+    voice_on: bool | None = None
+    voice_speed: float | None = None
+    bgm_breath_sync: bool | None = None
+    location_consent: bool | None = None
+
+
+def _settings(db: Session, u: User) -> UserSettings:
+    st = db.scalar(select(UserSettings).where(UserSettings.user_id == u.id))
+    if not st:
+        st = UserSettings(user_id=u.id)
+        db.add(st)
+        db.flush()
+    return st
+
+
+def settings_view(db: Session, u: User) -> dict:
+    st = _settings(db, u)
+    pat = db.get(BreathingPattern, st.pattern_id) if st.pattern_id else None
+    habit = db.scalar(select(HabitProfile).where(HabitProfile.user_id == u.id))
+    return {
+        "user_id": u.id, "nickname": u.nickname, "email": u.email, "is_demo": u.is_demo,
+        "current_stage": st.current_stage,
+        "default_meditation": {"mode": st.meditation_mode, "duration_sec": st.default_duration_sec,
+                               "pattern_code": pat.code if pat else "T33", "bgm_track_id": st.bgm_track_id,
+                               "bgm_breath_sync": st.bgm_breath_sync},
+        "voice": {"on": st.voice_on, "speed": float(st.voice_speed)},
+        "location_consent": st.location_consent,
+        "habit": None if not habit else {"daily_avg": habit.daily_avg, "product_type": habit.product_type,
+                                         "usual_times": (habit.usual_times or "").split(",") if habit.usual_times else [],
+                                         "intent": habit.intent},
+        "setup_done": habit is not None,
+    }
+
+
+@router.get("", summary="내 정보")
+def me(u: User = Depends(current_user), db: Session = Depends(get_db)):
+    return ok(settings_view(db, u))
+
+
+@router.post("/consents", status_code=201, summary="약관 동의 (FR-C02)")
+def consents(body: ConsentIn, u: User = Depends(current_user), db: Session = Depends(get_db)):
+    agreed = {i.type for i in body.items if i.agreed}
+    if not REQUIRED <= agreed:
+        raise HTTPException(400, detail={"code": "VALIDATION_ERROR", "message": "필수 항목에 모두 동의해 주세요"})
+    db.execute(delete(Consent).where(Consent.user_id == u.id))
+    for i in body.items:
+        db.add(Consent(user_id=u.id, type=i.type, agreed=i.agreed))
+    db.commit()
+    return ok({"saved": len(body.items)})
+
+
+@router.put("/habit", summary="흡연 습관 저장 (FR-C03)")
+def habit(body: HabitIn, u: User = Depends(current_user), db: Session = Depends(get_db)):
+    h = db.scalar(select(HabitProfile).where(HabitProfile.user_id == u.id)) or HabitProfile(user_id=u.id)
+    h.daily_avg, h.product_type, h.intent = body.daily_avg, body.product_type, body.intent
+    h.usual_times = ",".join(body.usual_times)
+    db.add(h)
+    db.commit()
+    return ok(settings_view(db, u))
+
+
+@router.get("/settings", summary="내 설정 조회")
+def get_settings(u: User = Depends(current_user), db: Session = Depends(get_db)):
+    return ok(settings_view(db, u))
+
+
+@router.patch("/settings", summary="내 설정 수정 (FR-302·304)")
+def patch_settings(body: SettingsPatch, u: User = Depends(current_user), db: Session = Depends(get_db)):
+    st = _settings(db, u)
+    if body.pattern_code:
+        pat = db.scalar(select(BreathingPattern).where(BreathingPattern.code == body.pattern_code))
+        if not pat:
+            raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "없는 호흡 길이예요"})
+        if STAGE_ORDER.index(pat.unlock_stage) > STAGE_ORDER.index(st.current_stage):
+            raise HTTPException(423, detail={"code": "TEMPO_LOCKED", "message": "단계가 오르면 열려요"})
+        st.pattern_id = pat.id
+    for k in ("meditation_mode", "default_duration_sec", "voice_on", "bgm_breath_sync", "location_consent"):
+        v = getattr(body, k)
+        if v is not None:
+            setattr(st, k, v)
+    if body.voice_speed is not None:
+        st.voice_speed = Decimal(str(body.voice_speed))
+    db.commit()
+    return ok(settings_view(db, u))

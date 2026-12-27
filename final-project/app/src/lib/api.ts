@@ -1,16 +1,37 @@
 // 서버 주소는 공개값(EXPO_PUBLIC_*)만 앱에 넣는다. 비밀키는 절대 앱에 넣지 않는다(NFR-08).
+import { getToken } from './session';
+
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
 
-export type Health = {
-  app: string;
-  server: string;
-  db: string;
-  time: string;
-};
-
-export async function getHealth(signal?: AbortSignal): Promise<Health> {
-  const res = await fetch(`${API_URL}/api/v1/health`, { signal });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const body = await res.json();
-  return body.data as Health;
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
 }
+
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (opts.auth !== false) {
+    const t = await getToken();
+    if (t) headers.Authorization = `Bearer ${t}`;
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/api/v1${path}`, {
+      method: opts.method ?? (opts.body ? 'POST' : 'GET'),
+      headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, 'NETWORK', '서버에 연결할 수 없어요. 잠시 뒤 다시 해 주세요');
+  }
+  if (res.status === 204) return undefined as T;
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body.success === false) {
+    throw new ApiError(res.status, body?.error?.code ?? 'ERROR', body?.error?.message ?? `오류 ${res.status}`);
+  }
+  return body.data as T;
+}
+
+export type Health = { app: string; server: string; db: string; time: string };
+export const getHealth = () => api<Health>('/health', { auth: false });
