@@ -1,111 +1,110 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Stamp } from '../../components/Stamp';
-import { Btn, Card, ErrorText, H1, H2, Loading, P, Screen } from '../../components/ui';
+import { Logo } from '../../components/Brand';
+import { ErrorText, Loading, Screen } from '../../components/ui';
 import { api } from '../../lib/api';
-import { STEP_NO } from '../../lib/labels';
+import { MODE_LABEL, STEP_NO } from '../../lib/labels';
 import { setToken } from '../../lib/session';
 import { C, F } from '../../lib/theme';
 
+const short = (s: string) => s.replace(' 명상', '');
+
+/** P-01 내 설정 (UX 캔버스 Me): 나의 단계·금연 도전·설정 목록 */
 export default function Me() {
   const [me, setMe] = useState<any>(null);
   const [stage, setStage] = useState<any>(null);
   const [ch, setCh] = useState<any>(null);
-  const [up, setUp] = useState<any>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
 
-  const load = useCallback(() => {
+  useFocusEffect(useCallback(() => {
     Promise.all([api('/me'), api('/me/stage'), api('/challenge')]).then(([a, b, c]) => {
       setMe(a); setStage(b); setCh(c);
     }).catch((e) => setMsg(e.message));
-  }, []);
-  useFocusEffect(load);
+  }, []));
 
-  const act = async (path: string) => {
-    try {
-      const r = await api(path, { method: 'POST' });
-      if (path === '/me/stage/ack') setUp(r);
-      else if (r?.stamp) setMsg(`${r.stamp.day}일째 도장을 받았어요`);
-      load();
-    } catch (e: any) {
-      setMsg(e.message);
-    }
+  const toggleVoice = async () => {
+    try { setMe(await api('/me/settings', { method: 'PATCH', body: { voice_on: !me.voice.on } })); } catch (e: any) { setMsg(e.message); }
+  };
+  const logout = async () => { await setToken(null); router.replace('/welcome'); };
+  const withdraw = async () => {
+    try { await api('/me', { method: 'DELETE' }); await logout(); } catch (e: any) { setMsg(e.message); setConfirm(false); }
   };
 
-  // P-03 단계가 올랐어요 (UX 캔버스 Stage_Up 그대로)
-  if (up) {
-    const [roman, ...name] = up.stage_label.split(' ');
-    return (
-      <Screen scroll={false} bg="#F4EFFF">
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18 }}>
-          <Stamp big={roman} small={name.join(' ')} />
-          <H1 style={{ textAlign: 'center' }}>{`${name.join(' ')} 단계로\n올라왔어요`}</H1>
-          {up.reason ? <P muted style={{ textAlign: 'center' }}>{up.reason}</P> : null}
-        </View>
-        <Card style={{ gap: 10 }}>
-          <Text style={{ fontFamily: F.body, fontSize: 13, fontWeight: '600', color: C.strong }}>이제부터 달라지는 것</Text>
-          {up.changes.map((c: string) => <Text key={c} style={{ fontFamily: F.body, fontSize: 15, lineHeight: 23, color: C.ink }}>{c}</Text>)}
-        </Card>
-        <Btn title="확인" onPress={() => setUp(null)} />
-      </Screen>
-    );
-  }
+  if (!me || !stage) return <Screen><Loading /><ErrorText msg={msg} /></Screen>;
+  const roman = stage.stage_label.split(' ')[0];
+  const dm = me.default_meditation;
+  const rows: { k: string; v?: string; go?: () => void }[] = [
+    { k: '나의 단계', v: `${roman} ${STEP_NO[stage.step] ?? ''}`, go: () => router.push('/stage') },
+    { k: '금연 도전', v: ch?.started ? `${ch.current_days}일째 · 도장 ${ch.stamps_total}개` : '시작 전', go: () => router.push('/challenge') },
+    { k: '기본 명상', v: `${short(MODE_LABEL[dm.mode] ?? '호흡 명상')} · ${Math.round(dm.duration_sec / 60)}분`, go: () => router.push('/med-setup') },
+    { k: '배경음악', v: me.bgm_title ?? '없음', go: () => router.push('/music') },
+    { k: '안내 음성', v: me.voice.on ? '켬' : '끔', go: toggleVoice },
+    { k: '알림', v: me.notification ? `미리 숨 고르기 ${me.pre_alert_lead_min ?? 10}분 전` : '끔' },
+    { k: '사진·영상 저장 공간', v: '본인만 보기', go: () => router.push('/(tabs)/records') },
+    { k: '로그인 연결', v: '이메일' },
+    { k: '이용 안내 · 안전 수칙', go: () => router.push('/terms?type=SAFETY') },
+    { k: '개인정보 처리방침', go: () => router.push('/terms?type=PRIVACY') },
+    { k: '서비스 이용약관', go: () => router.push('/terms?type=TERMS') },
+  ];
 
-  if (!me || !stage) return <Screen><Loading /></Screen>;
-  const pct = Math.round((stage.progress.done / stage.progress.need) * 100);
   return (
     <Screen>
-      <H1>나</H1>
-      <P muted>{me.nickname} · {me.email}{me.is_demo ? ' · 가상 데이터' : ''}</P>
+      <View style={st.head}>
+        <View style={st.avatar}><Logo size={40} /></View>
+        <View style={{ flex: 1 }}>
+          <Text style={st.name}>{me.nickname} 님</Text>
+          <Text style={st.sub}>{me.email}{me.is_demo ? ' · 가상 데이터' : ''} · {stage.stage_label} 단계 {STEP_NO[stage.step] ?? ''}</Text>
+        </View>
+      </View>
+      {stage.ready_to_move_up ? (
+        <Pressable style={st.banner} onPress={() => router.push('/stage')}>
+          <Text style={st.bannerT}>다음 단계로 올라갈 준비가 됐어요 ›</Text>
+        </Pressable>
+      ) : null}
       <ErrorText msg={msg} />
-      <Card style={{ gap: 10 }}>
-        <Text style={{ fontFamily: F.body, color: C.muted }}>나의 단계</Text>
-        <H2>{stage.stage_label} · {STEP_NO[stage.step]}</H2>
-        <P>지금 할 일: {stage.todo}</P>
-        <View style={{ height: 10, borderRadius: 5, backgroundColor: C.soft }}>
-          <View style={{ width: `${pct}%`, height: 10, borderRadius: 5, backgroundColor: C.acc }} />
-        </View>
-        <Text style={{ fontFamily: F.body, color: C.muted, fontSize: 13 }}>다음 단계까지 {stage.progress.done} / {stage.progress.need}</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
-          {stage.steps.map((s: any) => (
-            <View key={s.no} style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
-              backgroundColor: s.current ? C.acc : s.done ? '#CFC2F7' : C.soft }}>
-              <Text style={{ color: s.current ? '#fff' : C.strong, fontSize: 13 }}>{s.no}</Text>
+      <View>
+        {rows.map((r) => (
+          <Pressable key={r.k} accessibilityRole={r.go ? 'button' : undefined} disabled={!r.go} onPress={r.go} style={st.row}>
+            <Text style={st.k}>{r.k}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {r.v ? <Text style={st.v}>{r.v}</Text> : null}
+              {r.go ? <Text style={st.arrow}>›</Text> : null}
             </View>
-          ))}
-        </View>
-        {stage.ready_to_move_up ? <Btn title="다음 단계로 올라가기" onPress={() => act('/me/stage/ack')} /> : null}
-      </Card>
-      <Card style={{ gap: 10 }}>
-        <Text style={{ fontFamily: F.body, color: C.muted }}>금연 도전</Text>
-        {ch?.started ? (
-          <>
-            <Text style={{ fontFamily: F.title, fontSize: 44, color: C.ink }}>{ch.current_days}<Text style={{ fontSize: 18 }}>일째</Text></Text>
-            <P>다음 도장까지 {ch.days_left}일 · 모은 도장 {ch.stamps_total}개</P>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {ch.stamp_days.slice(0, 9).map((d: number) => (
-                <Text key={d} style={{ fontFamily: F.body, color: d <= ch.current_days ? C.strong : C.muted }}>{d <= ch.current_days ? '●' : '○'}{d}</Text>
-              ))}
-            </View>
-            <Btn title={ch.checked_today ? '오늘은 체크했어요' : '오늘도 피우지 않았어요'} disabled={ch.checked_today} onPress={() => act('/challenge/check-in')} />
-            <P muted>다시 피워도 모은 도장은 그대로예요</P>
-          </>
-        ) : (
-          <>
-            <P>준비되면 금연 도전을 시작해요. 고비 날마다 도장을 받아요.</P>
-            <Btn title="금연 도전 시작" kind="soft" onPress={() => act('/challenge/start')} />
-          </>
-        )}
-      </Card>
-      <Card style={{ gap: 4 }}>
-        {[['TERMS', '이용약관'], ['PRIVACY', '개인정보 수집·이용'], ['MEDIA_STORAGE', '사진·영상 저장']].map(([t, l]) => (
-          <Btn key={t} title={`${l} ›`} kind="ghost" onPress={() => router.push(`/terms?type=${t}`)} />
+          </Pressable>
         ))}
-      </Card>
-      <Btn title="서버 연결 확인" kind="ghost" onPress={() => router.push('/status')} />
-      <Btn title="로그아웃" kind="ghost" onPress={async () => { await setToken(null); router.replace('/login'); }} />
+      </View>
+      {confirm ? (
+        <View style={st.confirm}>
+          <Text style={st.k}>탈퇴하면 기록과 사진이 모두 지워지고 되돌릴 수 없어요.</Text>
+          <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+            <Pressable onPress={withdraw}><Text style={[st.link, { color: C.bad }]}>탈퇴하기</Text></Pressable>
+            <Pressable onPress={() => setConfirm(false)}><Text style={st.link}>취소</Text></Pressable>
+          </View>
+        </View>
+      ) : null}
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
+        <Pressable onPress={logout}><Text style={st.link}>로그아웃</Text></Pressable>
+        <Pressable onPress={() => setConfirm(true)}><Text style={[st.link, { color: C.muted }]}>탈퇴하기</Text></Pressable>
+      </View>
+      {Platform.OS === 'web' ? <Pressable onPress={() => router.push('/status')}><Text style={[st.sub, { textAlign: 'center', marginTop: 12 }]}>서버 연결 확인</Text></Pressable> : null}
     </Screen>
   );
 }
+
+const st = StyleSheet.create({
+  head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: C.line },
+  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  name: { fontFamily: F.title, fontSize: 20, fontWeight: '700', color: C.ink },
+  sub: { fontFamily: F.body, fontSize: 12.5, color: C.muted, marginTop: 2 },
+  banner: { padding: 14, borderRadius: 14, backgroundColor: C.acc },
+  bannerT: { fontFamily: F.body, fontSize: 15, fontWeight: '600', color: '#fff' },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 50, borderBottomWidth: 1, borderBottomColor: C.line },
+  k: { fontFamily: F.body, fontSize: 15, color: C.ink },
+  v: { fontFamily: F.body, fontSize: 13.5, color: C.muted },
+  arrow: { fontSize: 20, color: C.muted },
+  link: { fontFamily: F.body, fontSize: 14, color: C.strong, textDecorationLine: 'underline' },
+  confirm: { padding: 14, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card },
+});

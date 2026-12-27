@@ -59,9 +59,20 @@ def med_home(u: User = Depends(current_user), db: Session = Depends(get_db)):
     pat = db.get(BreathingPattern, st.pattern_id) if st and st.pattern_id else None
     recent = db.scalars(select(MeditationSession).where(MeditationSession.user_id == u.id, MeditationSession.is_completed.is_(True))
                         .order_by(MeditationSession.started_at.desc()).limit(5))
+    from datetime import timedelta
+
+    from ..common import kst_day_range, today_kst
+    from ..models import BgmTrack
+    ws, we = kst_day_range(today_kst() - timedelta(days=today_kst().weekday()))
+    week = list(db.scalars(select(MeditationSession).where(MeditationSession.user_id == u.id, MeditationSession.is_completed.is_(True),
+                                                           MeditationSession.started_at >= ws)))
+    bgm = db.get(BgmTrack, st.bgm_track_id) if st and st.bgm_track_id else None
     return ok({
         "default": {"mode": st.meditation_mode if st else "BREATHING", "duration_sec": st.default_duration_sec if st else 300,
-                    "pattern_code": pat.code if pat else "T33"},
+                    "pattern_code": pat.code if pat else "T33", "inhale_sec": round((pat.inhale_ms + pat.hold_top_ms) / 1000) if pat else 3,
+                    "exhale_sec": round((pat.exhale_ms + pat.hold_bottom_ms) / 1000) if pat else 3,
+                    "bgm_title": bgm.title if bgm else None, "voice_on": st.voice_on if st else True},
+        "week": {"count": len(week), "min": round(sum((m.actual_sec or 0) for m in week) / 60)},
         "modes": ["DEEP_BREATH", "BREATHING", "COUNTING", "FREQUENCY"],
         "recent": [{"session_id": s.id, "mode": s.mode, "sec": s.actual_sec, "at": s.started_at.isoformat(), "after_mood": s.after_mood} for s in recent],
     })

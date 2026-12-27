@@ -205,5 +205,7 @@ def detail(eid: int, u: User = Depends(current_user), db: Session = Depends(get_
         "companions": [c.nickname for c in ev.companions], "companion_context": ev.companion_context,
         "product": (lambda p: f"{p.brand} {p.name}" if p else None)(db.get(CigaretteProduct, ev.product_id) if ev.product_id else None),
         "mood": ev.mood, "mood_label": MOOD_LABEL.get(ev.mood or "", None), "outcome": ev.outcome,
-        "finish_type": ev.finish_type, "smoked_ratio": ev.smoked_ratio, "photos": [], "timeline": timeline,
+        "finish_type": ev.finish_type, "smoked_ratio": ev.smoked_ratio,
+        "photos": [k for k, v in (("담뱃갑 사진", ev.pack_photo_id), ("한 개비 사진", ev.before_photo_id), ("꽁초 사진", ev.after_photo_id)) if v],
+        "timeline": timeline,
     })

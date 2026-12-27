@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..common import STAGE_ORDER, ok
 from ..db import get_db
-from ..models import BreathingPattern, Consent, HabitProfile, User, UserSettings
+from ..models import BgmTrack, BreathingPattern, Consent, HabitProfile, PreMeditationAlert, User, UserSettings
 from ..security import current_user
 
 router = APIRouter(prefix="/me", tags=["첫 설정·내 설정"])
@@ -67,6 +67,9 @@ def settings_view(db: Session, u: User) -> dict:
                                          "usual_times": (habit.usual_times or "").split(",") if habit.usual_times else [],
                                          "intent": habit.intent},
         "setup_done": habit is not None,
+        "bgm_title": (db.get(BgmTrack, st.bgm_track_id).title if st.bgm_track_id and db.get(BgmTrack, st.bgm_track_id) else None),
+        "pre_alert_lead_min": db.scalar(select(PreMeditationAlert.lead_min).where(PreMeditationAlert.user_id == u.id).limit(1)),
+        "notification": bool(db.scalar(select(Consent.agreed).where(Consent.user_id == u.id, Consent.type == "NOTIFICATION"))),
     }
 
 
@@ -75,12 +78,23 @@ def me(u: User = Depends(current_user), db: Session = Depends(get_db)):
     return ok(settings_view(db, u))
 
 
+@router.delete("", summary="탈퇴 (기록과 사진을 모두 지움)")
+def withdraw(u: User = Depends(current_user), db: Session = Depends(get_db)):
+    if u.email == "demo@example.com":
+        raise HTTPException(403, detail={"code": "FORBIDDEN", "message": "시연 계정은 탈퇴할 수 없어요"})
+    db.delete(u)
+    db.commit()
+    return ok({"deleted": True})
+
+
 @router.post("/consents", status_code=201, summary="약관 동의 (FR-C02)")
 def consents(body: ConsentIn, u: User = Depends(current_user), db: Session = Depends(get_db)):
     agreed = {i.type for i in body.items if i.agreed}
-    if not REQUIRED <= agreed:
+    had = {c.type for c in db.scalars(select(Consent).where(Consent.user_id == u.id, Consent.agreed.is_(True)))}
+    # 처음 동의할 때는 필수 4개가 모두 있어야 한다. 뒤에 알림 등 일부만 바꿀 때는 그 항목만 바꾼다
+    if not REQUIRED <= (agreed | (had - {i.type for i in body.items})):
         raise HTTPException(400, detail={"code": "VALIDATION_ERROR", "message": "필수 항목에 모두 동의해 주세요"})
-    db.execute(delete(Consent).where(Consent.user_id == u.id))
+    db.execute(delete(Consent).where(Consent.user_id == u.id, Consent.type.in_([i.type for i in body.items])))
     for i in body.items:
         db.add(Consent(user_id=u.id, type=i.type, agreed=i.agreed))
     db.commit()

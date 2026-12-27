@@ -21,12 +21,14 @@ def records_summary(period: str = "WEEK", start: date | None = Query(None, alias
 
 def _ev_row(ev: SmokingEvent) -> dict:
     t = kst(ev.taken_out_at)
+    # 캔버스 Log_List: '꺼냄 → 넣어 둠' 처럼 흐름을 보이고, 오른쪽 표시는 참음 · 피움 · 기록
     if ev.outcome == "NOT_SMOKED":
-        typ, result = "KEPT", "넣어 둠"
+        typ, result, badge = "KEPT", "꺼냄 → 넣어 둠", "참음"
     elif ev.outcome == "SMOKED":
-        typ, result = "SMOKED", "피움" + (f" · {RATIO_LABEL[ev.smoked_ratio]}" if ev.smoked_ratio else "")
+        stub = ev.finish_type == "STUBBED"
+        typ, result, badge = "SMOKED", "꺼냄 → " + ("중간에 끔" if stub else "피움"), "피움"
     else:
-        typ, result = "TAKEN_OUT", "꺼냄"
+        typ, result, badge = "TAKEN_OUT", "꺼냄", "기록"
     with_ = ", ".join(c.nickname for c in ev.companions) or ("혼자" if ev.companion_context == "ALONE" else None)
     extra = []
     if ev.deep_breath_done:
@@ -34,7 +36,7 @@ def _ev_row(ev: SmokingEvent) -> dict:
     if ev.meditation_session_id:
         extra.append("명상")
     return {"type": typ, "event_id": ev.id, "date": t.date().isoformat(), "time": t.strftime("%H:%M"), "place": ev.place,
-            "with": with_, "result": result, "practice": extra, "mood": MOOD_LABEL.get(ev.mood or "")}
+            "with": with_, "result": result, "badge": badge, "practice": extra, "mood": MOOD_LABEL.get(ev.mood or "")}
 
 
 @router.get("", summary="날짜별 기록 목록 (FR-505)")
@@ -51,13 +53,13 @@ def records_list(type: str = "ALL", days: int = Query(14, ge=1, le=90), u: User 
         for p in db.scalars(select(Purchase).where(Purchase.user_id == u.id, Purchase.purchased_at >= s, Purchase.purchased_at < e)):
             t = kst(p.purchased_at)
             rows.append({"type": "PURCHASED", "date": t.date().isoformat(), "time": t.strftime("%H:%M"), "place": None,
-                         "with": None, "result": f"샀음 · {p.price:,}원", "practice": [], "mood": MOOD_LABEL.get(p.mood or "")})
+                         "with": None, "result": f"샀음 · {p.price:,}원", "badge": "기록", "practice": [], "mood": MOOD_LABEL.get(p.mood or "")})
     if type in ("ALL", "RECEIVED"):
         for r_ in db.scalars(select(ReceivedCigarette).where(ReceivedCigarette.user_id == u.id, ReceivedCigarette.received_at >= s,
                                                              ReceivedCigarette.received_at < e)):
             t = kst(r_.received_at)
             rows.append({"type": "RECEIVED", "date": t.date().isoformat(), "time": t.strftime("%H:%M"), "place": r_.place,
-                         "with": r_.giver_name, "result": "받음", "practice": [], "mood": MOOD_LABEL.get(r_.mood or "")})
+                         "with": r_.giver_name, "result": "받음", "badge": "기록", "practice": [], "mood": MOOD_LABEL.get(r_.mood or "")})
     rows.sort(key=lambda r: (r["date"], r["time"]), reverse=True)
     days_out: dict[str, list] = {}
     for r in rows:

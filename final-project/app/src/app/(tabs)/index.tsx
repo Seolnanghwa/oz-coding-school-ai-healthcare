@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Brand } from '../../components/Brand';
+import { Offline } from '../../components/Offline';
 import { ErrorText, Loading, Screen } from '../../components/ui';
 import { api } from '../../lib/api';
 import { hm } from '../../lib/labels';
@@ -15,12 +16,18 @@ const CARDS = [
   { key: 'RECEIVED', title: '담배를 받았어요', sub: '누구에게, 어디서', to: '/received' },
 ];
 
+const dayLabel = (iso: string) => { const dt = new Date(`${iso}T00:00:00`); return `${dt.getMonth() + 1}월 ${dt.getDate()}일 ${'일월화수목금토'[dt.getDay()]}`; };
+
 export default function Home() {
   const [d, setD] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
-  useFocusEffect(useCallback(() => {
-    api('/home').then(setD).catch((e) => setErr(e.message));
-  }, []));
+  const [offline, setOffline] = useState(false);
+  const load = useCallback(() => {
+    setOffline(false);
+    api('/home').then(setD).catch((e) => (e.code === 'NETWORK' ? setOffline(true) : setErr(e.message)));
+  }, []);
+  useFocusEffect(load);
+  if (offline) return <Screen><Offline onRetry={load} /></Screen>;
   const t = hm(d?.minutes_since_last_smoke);
   return (
     <Screen>
@@ -31,8 +38,10 @@ export default function Home() {
       <ErrorText msg={err} />
       {!d ? <Loading /> : (
         <>
+          <Text style={st.meta}>{dayLabel(d.today_date)}</Text>
           <Text style={st.meta}>마지막 흡연 후</Text>
           <Text style={st.big}>{t.h}<Text style={st.unit}> 시간 </Text>{t.m}<Text style={st.unit}> 분</Text></Text>
+          {d.vs_yesterday_min != null && d.vs_yesterday_min > 0 ? <Text style={[st.meta, { color: C.strong }]}>어제 이 시간보다 {d.vs_yesterday_min}분 더 버티고 있어요</Text> : null}
           <Text style={[st.h, { marginTop: 8 }]}>지금 어떤 상황인가요?</Text>
           <View style={st.grid}>
             {CARDS.map((c) => (
@@ -51,7 +60,6 @@ export default function Home() {
               </View>
             ))}
           </View>
-          <Text style={[st.meta, { textAlign: 'center', marginTop: 4 }]}>모은 도장 {d.stamps_total}개</Text>
         </>
       )}
     </Screen>

@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,12 +18,18 @@ def home(u: User = Depends(current_user), db: Session = Depends(get_db)):
     st = db.scalar(select(UserSettings).where(UserSettings.user_id == u.id))
     today = summary(db, u.id, "TODAY")
     last = last_smoked_at(db, u.id)
-    gap = int((now_utc() - aware(last)).total_seconds() // 60) if last else None
+    now = now_utc()
+    gap = int((now - aware(last)).total_seconds() // 60) if last else None
+    # 어제 같은 시각에는 마지막 흡연 뒤 몇 분째였는지 → 오늘과 비교
+    y = now - timedelta(days=1)
+    ylast = last_smoked_at(db, u.id, before=y)
+    ygap = int((y - aware(ylast)).total_seconds() // 60) if ylast else None
     p = stage_progress(db, u.id)
     return ok({
         "nickname": u.nickname, "today_date": kst(now_utc()).date().isoformat(),
         "stage": p["stage"], "stage_label": STAGE_LABEL[p["stage"]], "step": p["step"],
         "minutes_since_last_smoke": gap,
+        "vs_yesterday_min": (gap - ygap) if gap is not None and ygap is not None else None,
         "today": {"smoked": today["cigarettes"]["smoked"], "kept": today["cigarettes"]["kept"], "stubbed": today["practice"]["stubbed"],
                   "meditation_count": today["practice"]["meditation_count"], "taken_out": today["cigarettes"]["taken_out"]},
         "stamps_total": stamp_total(db, u.id),

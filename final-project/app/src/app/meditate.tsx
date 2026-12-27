@@ -1,70 +1,114 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Orb, T33, type Pattern } from '../components/Orb';
+import { DEEP, Orb, T33, type Pattern } from '../components/Orb';
 import { Btn, Chip, H1, P, Screen } from '../components/ui';
 import { api } from '../lib/api';
 import { AFTER_MOOD, MODE_LABEL } from '../lib/labels';
 import { C, F } from '../lib/theme';
 
-/** 명상 재생(명상 탭에서 시작). 흡연 흐름 안의 명상은 flow 화면이 같은 Orb 를 쓴다. */
+/** M-04 호흡 · M-05 호흡세기 · M-06 주파수 명상 재생, M-07 명상을 마쳤어요 (UX 캔버스 Med_Breath · Med_Count · Med_Freq · Med_Done) */
 export default function Meditate() {
   const q = useLocalSearchParams<{ mode?: string; sec?: string; code?: string }>();
   const mode = q.mode ?? 'BREATHING';
   const total = Number(q.sec ?? 300);
-  const [pat, setPat] = useState<Pattern>(T33);
+  const [pat, setPat] = useState<Pattern>(mode === 'DEEP_BREATH' ? DEEP : T33);
+  const [info, setInfo] = useState<any>(null);
   const [sid, setSid] = useState<number | null>(null);
   const [left, setLeft] = useState(total);
   const [breaths, setBreaths] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [voice, setVoice] = useState(true);
   const [done, setDone] = useState(false);
-  const started = useRef(Date.now());
+  const [mood, setMood] = useState<string | null>(null);
+  const used = useRef(0);
 
   useEffect(() => {
     api('/breathing-patterns').then((r) => {
       const p = r.items.find((x: any) => x.code === (mode === 'DEEP_BREATH' ? 'DEEP' : q.code ?? 'T33'));
       if (p) setPat(p);
     }).catch(() => {});
+    api('/meditation/home').then((h) => { setInfo(h.default); setVoice(h.default.voice_on); }).catch(() => {});
     api('/meditation-sessions', { body: { trigger_type: 'MANUAL', mode, pattern_code: q.code ?? 'T33', planned_sec: total } })
       .then((r) => setSid(r.session_id)).catch(() => {});
-    const t = setInterval(() => setLeft((v) => (v <= 1 ? 0 : v - 1)), 1000);
-    return () => clearInterval(t);
   }, []);
 
+  useEffect(() => {
+    if (paused || done) return;
+    const t = setInterval(() => {
+      used.current += 1;
+      setLeft((v) => (v <= 1 ? 0 : v - 1));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [paused, done]);
   useEffect(() => { if (left === 0) setDone(true); }, [left]);
 
-  const finish = async (mood?: string) => {
-    if (sid) await api(`/meditation-sessions/${sid}`, { method: 'PATCH', body: { actual_sec: Math.round((Date.now() - started.current) / 1000), is_completed: true, breath_count: breaths, counting_rounds: Math.floor(breaths / 10), after_mood: mood } }).catch(() => {});
-    router.back();
+  const save = async (m: string | null) => {
+    if (sid) await api(`/meditation-sessions/${sid}`, { method: 'PATCH', body: { actual_sec: used.current, is_completed: true, breath_count: breaths, counting_rounds: mode === 'COUNTING' ? Math.floor(breaths / 10) : undefined, after_mood: m ?? undefined } }).catch(() => {});
   };
 
-  if (done)
+  if (done) {
+    const mins = Math.max(1, Math.round(used.current / 60));
     return (
       <Screen>
-        <View style={{ flex: 1, justifyContent: 'center', gap: 16 }}>
-          <H1>명상을 마쳤어요</H1>
-          <P muted>{MODE_LABEL[mode]} · 숨 {breaths}번</P>
-          <Text style={{ fontFamily: F.body, color: C.muted }}>지금 마음은 어떤가요?</Text>
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            {AFTER_MOOD.map((m) => <Chip key={m.code} label={m.label} onPress={() => finish(m.code)} />)}
-          </View>
+        <H1>{'명상을 마쳤어요\n수고하셨습니다.'}</H1>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={st.stat}><Text style={st.statV}>{mins}분</Text><Text style={st.small}>명상 시간</Text></View>
+          <View style={st.stat}><Text style={st.statV}>{breaths}</Text><Text style={st.small}>숨</Text></View>
+          {mode === 'COUNTING' ? <View style={st.stat}><Text style={st.statV}>{Math.floor(breaths / 10)}바퀴</Text><Text style={st.small}>열씩 세기</Text></View> : null}
         </View>
+        <Text style={st.tag}>지금 마음은 어떤가요?</Text>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+          {AFTER_MOOD.map((m) => <Chip key={m.code} label={m.label} on={mood === m.code} onPress={() => setMood(m.code)} />)}
+        </View>
+        <View style={{ flex: 1 }} />
+        <Btn title="다음" disabled={!mood} onPress={async () => { await save(mood); router.replace('/(tabs)/meditation'); }} />
+        <Btn title="여기서 마치기" kind="soft" onPress={async () => { await save(mood); router.replace('/(tabs)'); }} />
       </Screen>
     );
+  }
 
+  const inS = Math.round((pat.inhale_ms + pat.hold_top_ms) / 1000);
+  const outS = Math.round((pat.exhale_ms + pat.hold_bottom_ms) / 1000);
   return (
     <Screen scroll={false}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={{ fontFamily: F.body, color: C.strong, fontWeight: '600' }}>{MODE_LABEL[mode]}</Text>
-        <Text style={{ fontFamily: F.body, color: C.ink }}>남은 {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</Text>
+      <View style={st.top}>
+        <Pressable accessibilityRole="button" onPress={() => setDone(true)}><Text style={st.link}>마치기</Text></Pressable>
+        <Text style={st.small}>{MODE_LABEL[mode] ?? '명상'}  남은 {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</Text>
       </View>
-      <View style={{ flex: 1, justifyContent: 'center' }}>
-        <Orb pattern={pat} onBreath={setBreaths} center={mode === 'COUNTING' ? String(((breaths) % 10) + 1) : undefined} />
+      {mode === 'COUNTING' ? <Text style={[st.small, { textAlign: 'center' }]}>내 설정 · 들숨 {inS}초 · 날숨 {outS}초 · 하나에서 열까지</Text> : null}
+      <View style={st.stage}>
+        {paused ? (
+          <View style={st.paused}><Text style={st.pausedT}>잠시 멈춤</Text></View>
+        ) : (
+          <Orb pattern={pat} onBreath={setBreaths} size={220}
+            cueIn={mode === 'DEEP_BREATH' ? '가슴 깊이 아랫배까지, 크게 들이마십니다' : '들이쉽니다'}
+            cueOut={mode === 'DEEP_BREATH' ? '가슴 속 찌꺼기까지, 천천히 내쉽니다' : '내쉽니다'}
+            center={mode === 'COUNTING' ? String((breaths % 10) + 1) : undefined} />
+        )}
       </View>
+      <Text style={[st.small, { textAlign: 'center' }]}>
+        {mode === 'COUNTING' ? '내쉴 때마다 하나씩' : mode === 'FREQUENCY' ? '이어폰으로 들으면 더 좋아요 · 운전 중에는 쓰지 마세요' : `들숨 ${inS}초 · 날숨 ${outS}초`}
+      </Text>
       {mode === 'FREQUENCY' ? <P muted style={{ textAlign: 'center' }}>주파수 소리는 다음 업데이트에서 들려 드려요</P> : null}
+      <Text style={[st.small, { textAlign: 'center' }]}>♪ {info?.bgm_title ?? '배경음악 없음'}</Text>
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Btn title="마치기" kind="soft" style={{ flex: 1 }} onPress={() => setDone(true)} />
+        <Btn title={paused ? '이어 하기' : '잠시 멈춤'} kind="soft" style={{ flex: 1 }} onPress={() => setPaused(!paused)} />
+        <Btn title={voice ? '🔈 안내 음성 켬' : '🔇 안내 음성 끔'} kind="ghost" style={{ flex: 1 }} onPress={() => setVoice(!voice)} />
       </View>
     </Screen>
   );
 }
+
+const st = StyleSheet.create({
+  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  link: { fontFamily: F.body, fontSize: 15, fontWeight: '600', color: C.strong },
+  small: { fontFamily: F.body, fontSize: 12.5, color: C.muted },
+  tag: { fontFamily: F.body, fontSize: 13, fontWeight: '600', color: C.strong, marginTop: 6 },
+  stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  paused: { width: 220, height: 220, borderRadius: 110, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  pausedT: { fontFamily: F.title, fontSize: 20, color: C.strong },
+  stat: { flex: 1, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, padding: 12, gap: 2 },
+  statV: { fontFamily: F.title, fontSize: 22, fontWeight: '700', color: C.ink },
+});

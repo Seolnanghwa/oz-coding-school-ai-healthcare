@@ -33,7 +33,7 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen name="meditation" options={{ title: '명상', tabBarIcon: ({ color }) => <Icon ch="◎" color={color} /> }} />
-      <Tabs.Screen name="me" options={{ title: '나', tabBarIcon: ({ color }) => <Icon ch="◯" color={color} /> }} />
+      <Tabs.Screen name="me" options={{ title: '내 설정', tabBarIcon: ({ color }) => <Icon ch="◯" color={color} /> }} />
     </Tabs>
   );
 }

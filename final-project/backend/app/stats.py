@@ -73,9 +73,11 @@ def summary(db: Session, uid: int, period: str, start: date | None = None, end: 
     }
 
 
-def last_smoked_at(db: Session, uid: int):
-    q = select(SmokingEvent.taken_out_at).where(SmokingEvent.user_id == uid, SmokingEvent.outcome == "SMOKED").order_by(SmokingEvent.taken_out_at.desc()).limit(1)
-    return db.scalar(q)
+def last_smoked_at(db: Session, uid: int, before=None):
+    q = select(SmokingEvent.taken_out_at).where(SmokingEvent.user_id == uid, SmokingEvent.outcome == "SMOKED")
+    if before is not None:
+        q = q.where(SmokingEvent.taken_out_at <= before)
+    return db.scalar(q.order_by(SmokingEvent.taken_out_at.desc()).limit(1))
 
 
 # ---- 단계 진행률 ----

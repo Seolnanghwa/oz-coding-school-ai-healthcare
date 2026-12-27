@@ -16,6 +16,14 @@ const TYPES = [
   { code: 'PURCHASED', label: '샀음' }, { code: 'RECEIVED', label: '받음' },
 ];
 
+const dayTitle = (iso: string) => {
+  const dt = new Date(`${iso}T00:00:00`);
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const diff = Math.round((t.getTime() - dt.getTime()) / 86400000);
+  const md = `${dt.getMonth() + 1}월 ${dt.getDate()}일`;
+  return diff === 0 ? `오늘 · ${md}` : diff === 1 ? `어제 · ${md}` : `${md} ${'일월화수목금토'[dt.getDay()]}`;
+};
+
 function Delta({ v, good }: { v: number; good: 'up' | 'down' }) {
   if (!v) return <Text style={st.delta}> –</Text>;
   const isGood = (v > 0 && good === 'up') || (v < 0 && good === 'down');
@@ -128,17 +136,23 @@ export default function Records() {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {TYPES.map((p) => <Chip key={p.code} label={p.label} on={type === p.code} onPress={() => setType(p.code)} />)}
           </View>
-          {!list ? <Loading /> : list.days.map((d: any) => (
+          {!list ? <Loading /> : list.days.length === 0 ? (
+            <Card style={{ gap: 10, alignItems: 'center', paddingVertical: 28 }}>
+              <Text style={st.row}>아직 기록이 없어요</Text>
+              <Text style={st.small}>담배가 생각날 때 가운데 숨 한모금을 눌러 보세요.</Text>
+              <Pressable onPress={() => router.push('/flow?entry=CENTER_BUTTON')} style={st.cta}><Text style={st.ctaT}>숨 한모금 시작</Text></Pressable>
+            </Card>
+          ) : list.days.map((d: any) => (
             <View key={d.date} style={{ gap: 6 }}>
-              <Text style={st.k}>{d.date}</Text>
+              <Text style={st.day}>{dayTitle(d.date)}</Text>
               {d.items.map((r: any, i: number) => (
-                <Pressable key={i} onPress={() => r.event_id && router.push(`/record/${r.event_id}`)} style={st.item}>
+                <Pressable key={i} disabled={!r.event_id} onPress={() => r.event_id && router.push(`/record/${r.event_id}`)} style={st.item}>
                   <Text style={st.time}>{r.time}</Text>
                   <View style={{ flex: 1 }}>
                     <Text style={st.row}>{r.result}</Text>
-                    <Text style={st.small}>{[r.place, r.with, ...(r.practice ?? [])].filter(Boolean).join(' · ')}</Text>
+                    <Text style={st.small}>{[r.place, r.with].filter(Boolean).join(' · ') || '-'}</Text>
                   </View>
-                  {r.event_id ? <Text style={st.small}>›</Text> : null}
+                  <Text style={[st.badge, r.badge === '참음' && st.badgeKeep, r.badge === '피움' && st.badgeSmoke]}>{r.badge ?? ''}</Text>
                 </Pressable>
               ))}
             </View>
@@ -156,6 +170,11 @@ const st = StyleSheet.create({
   small: { fontFamily: F.body, fontSize: 12, color: C.muted },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: 14, padding: 12 },
   time: { fontFamily: F.title, fontSize: 16, color: C.strong, width: 48 },
+  badge: { fontFamily: F.body, fontSize: 12, color: C.muted, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, backgroundColor: C.soft, overflow: 'hidden' },
+  badgeKeep: { color: '#fff', backgroundColor: C.strong },
+  badgeSmoke: { color: C.ink, backgroundColor: '#ECE7F5' },
+  cta: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: 14, backgroundColor: C.acc, marginTop: 6 },
+  ctaT: { fontFamily: F.body, fontSize: 15, fontWeight: '600', color: '#fff' },
   link: { fontFamily: F.body, fontSize: 14, fontWeight: '600', color: C.strong },
   day: { fontFamily: F.body, fontSize: 13, fontWeight: '600', color: C.strong, marginTop: 6 },
   tile: { width: '32%', height: 104, borderRadius: 12, backgroundColor: '#E2D8F8', padding: 6, justifyContent: 'space-between' },
