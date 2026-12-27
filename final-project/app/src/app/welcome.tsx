@@ -37,7 +37,7 @@ function Start() {
             <Text style={st.box}>{adult ? '☑' : '☐'}</Text>
             <Text style={st.body}>만 19세 이상입니다</Text>
           </Pressable>
-          <Btn title="숨 고르기 시작 →" disabled={!adult} onPress={() => router.push('/signup')} />
+          <Btn title="숨 고르기 시작 →" disabled={!adult} onPress={() => router.push('/login')} />
           <Text style={[st.small, { textAlign: 'center' }]}>{NOTICE}</Text>
         </View>
       </View>
@@ -95,7 +95,7 @@ function WebMain({ wide }: { wide: boolean }) {
             <Brand size={22} mark />
             <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center' }}>
               <Pressable onPress={go}><Text style={st.link}>로그인</Text></Pressable>
-              <Btn title="숨 한모금 시작" onPress={() => router.push('/signup')} style={{ paddingHorizontal: 18 }} />
+              <Btn title="숨 한모금 시작" onPress={go} style={{ paddingHorizontal: 18 }} />
             </View>
           </View>
         </View>
@@ -107,7 +107,7 @@ function WebMain({ wide }: { wide: boolean }) {
             <Text style={st.heroT}>{'깊은 심호흡\n세 번 하겠습니다.'}</Text>
             <Text style={st.lead}>꺼내고, 찍고, 숨 고르고. 끊으라고 다그치지 않고 알아차림부터 시작합니다.</Text>
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
-              <Btn title="지금 숨 고르기" onPress={() => router.push('/signup')} style={{ paddingHorizontal: 22 }} />
+              <Btn title="지금 숨 고르기" onPress={go} style={{ paddingHorizontal: 22 }} />
               <Btn title="로그인하고 이어가기" kind="soft" onPress={go} style={{ paddingHorizontal: 22 }} />
             </View>
             <Text style={st.small}>앱과 웹은 같은 계정으로 기록이 이어집니다.</Text>

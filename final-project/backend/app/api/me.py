@@ -38,6 +38,8 @@ class SettingsPatch(BaseModel):
     voice_speed: float | None = None
     bgm_breath_sync: bool | None = None
     location_consent: bool | None = None
+    bgm_track_id: int | None = None
+    pre_alert_lead_min: int | None = Field(default=None, ge=5, le=60)
 
 
 def _settings(db: Session, u: User) -> UserSettings:
@@ -116,5 +118,32 @@ def patch_settings(body: SettingsPatch, u: User = Depends(current_user), db: Ses
             setattr(st, k, v)
     if body.voice_speed is not None:
         st.voice_speed = Decimal(str(body.voice_speed))
+    if body.bgm_track_id is not None:
+        st.bgm_track_id = body.bgm_track_id or None
+    if body.pre_alert_lead_min is not None:
+        _set_pre_alerts(db, u, body.pre_alert_lead_min)
     db.commit()
     return ok(settings_view(db, u))
+
+
+# 첫 설정에서 고른 '주로 피우는 때'를 시각으로 바꿔 미리 숨 고르기 알림의 첫 값으로 쓴다(기록이 쌓이면 다시 계산)
+USUAL_TIME_AT = {"MORNING": [(8, 0)], "AFTER_MEAL": [(12, 40), (18, 50)], "BREAK": [(15, 0)], "DRINKING": [(20, 30)],
+                 "DRIVING": [(18, 0)], "BEFORE_SLEEP": [(22, 30)]}
+
+
+def _set_pre_alerts(db: Session, u: User, lead: int) -> None:
+    from datetime import time as dtime
+
+    from ..common import today_kst
+    from ..models import PreMeditationAlert
+    rows = list(db.scalars(select(PreMeditationAlert).where(PreMeditationAlert.user_id == u.id)))
+    if rows:
+        for r in rows:
+            r.lead_min = lead
+        return
+    h = db.scalar(select(HabitProfile).where(HabitProfile.user_id == u.id))
+    times = (h.usual_times or "").split(",") if h else []
+    slots = sorted({t for c in times for t in USUAL_TIME_AT.get(c.strip(), [])}) or [(12, 40)]
+    for hh, mm in slots:
+        db.add(PreMeditationAlert(user_id=u.id, time_of_day=dtime(hh, mm), lead_min=lead, meditation_min=3,
+                                  computed_from=today_kst(), computed_to=today_kst()))

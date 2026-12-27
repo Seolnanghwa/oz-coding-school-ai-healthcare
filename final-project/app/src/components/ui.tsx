@@ -47,7 +47,7 @@ export function Card({ children, style, onPress }: { children: ReactNode; style?
 export function Chip({ label, on, onPress }: { label: string; on?: boolean; onPress?: () => void }) {
   return (
     <Pressable onPress={onPress} style={[s.chip, on && s.chipOn]}>
-      <Text style={[s.chipText, on && { color: C.onAcc }]}>{label}</Text>
+      <Text style={[s.chipText, on && { fontWeight: '700' }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -58,6 +58,34 @@ export function Loading() {
       <ActivityIndicator color={C.acc} />
     </View>
   );
+}
+
+/** 위쪽 줄: 뒤로 + 오른쪽 작은 글(예: '1 / 2', '첫 설정 1 / 3') */
+export function TopBar({ onBack, right }: { onBack?: () => void; right?: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+      {onBack ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="뒤로" hitSlop={10} onPress={onBack} style={{ width: 44, height: 44, justifyContent: 'center', marginLeft: -6 }}>
+          <Text style={{ fontSize: 26, color: C.ink }}>‹</Text>
+        </Pressable>
+      ) : <View />}
+      {right ? <Text style={{ fontFamily: F.body, fontSize: 13, color: C.muted }}>{right}</Text> : null}
+    </View>
+  );
+}
+
+/** 단계 막대(첫 설정 1/3 등) */
+export function Steps({ n, of }: { n: number; of: number }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 6 }}>
+      {Array.from({ length: of }, (_, i) => <View key={i} style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: i < n ? C.strong : C.line }} />)}
+    </View>
+  );
+}
+
+/** 작은 칸 이름 */
+export function Label({ children }: { children: ReactNode }) {
+  return <Text style={{ fontFamily: F.body, fontSize: 13, color: C.muted, marginTop: 6 }}>{children}</Text>;
 }
 
 export function ErrorText({ msg }: { msg?: string | null }) {
@@ -76,7 +104,8 @@ export const s = StyleSheet.create({
   soft: { backgroundColor: C.soft },
   btnText: { fontFamily: F.body, fontSize: 17, fontWeight: '600', color: C.onAcc },
   card: { backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: 18, padding: 16 },
-  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: C.soft },
-  chipOn: { backgroundColor: C.acc },
-  chipText: { fontFamily: F.body, fontSize: 14, color: C.strong, fontWeight: '500' },
+  // 캔버스 칩: 기본은 흰 바탕 + 연한 테두리, 고르면 연보라 바탕 + 진한 테두리 + 굵게
+  chip: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 999, backgroundColor: C.card, borderWidth: 1, borderColor: C.line },
+  chipOn: { backgroundColor: C.soft, borderWidth: 1.5, borderColor: C.ink },
+  chipText: { fontFamily: F.body, fontSize: 14, color: C.ink, fontWeight: '400' },
 });

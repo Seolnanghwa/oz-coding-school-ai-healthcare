@@ -1,13 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DEEP, Orb, T33, type Pattern } from '../components/Orb';
 import { Stamp } from '../components/Stamp';
 import { Btn, Card, Chip, ErrorText, H1, P, Screen } from '../components/ui';
 import { api } from '../lib/api';
 import { AFTER_MOOD, MODE_LABEL } from '../lib/labels';
+import { getFlag, setFlag } from '../lib/flags';
 import { scanPhoto, takePhoto } from '../lib/photo';
+import * as ImagePicker from 'expo-image-picker';
 import { C, F } from '../lib/theme';
 
 type Step = 'TAKE_PACK' | 'SHOOT_PACK' | 'SHOOT_ONE' | 'ASK_WANT' | 'DEEP' | 'ASK_EXTEND' | 'MED' | 'MOOD' | 'SMOKE_OK' | 'CHOOSE' |
@@ -36,6 +38,9 @@ export default function Flow() {
   const [busy, setBusy] = useState(false);
   const medStart = useRef(0);
   const wanted = useRef<boolean | null>(null);
+  // A-07 권한 안내: 처음 촬영할 때 한 번
+  const [permAsk, setPermAsk] = useState(false);
+  useEffect(() => { getFlag('perm_camera_seen').then((seen) => setPermAsk(!seen)); }, []);
 
   useEffect(() => {
     api('/smoking-events', { body: { entry_type: entry, client_id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` } })
@@ -296,12 +301,31 @@ export default function Flow() {
       );
   }
 
+  const shooting = step === 'SHOOT_PACK' || step === 'SHOOT_ONE' || step === 'BUTT';
+  const closePerm = async (allow: boolean) => {
+    if (allow && Platform.OS !== 'web') await ImagePicker.requestCameraPermissionsAsync().catch(() => null);
+    await setFlag('perm_camera_seen');
+    setPermAsk(false);
+  };
   return (
+    <View style={{ flex: 1 }}>
     <Screen scroll={false} bg={step === 'HELD' || step === 'WELL' ? '#F4EFFF' : undefined}>
       {top}
       <ErrorText msg={err} />
       {body}
     </Screen>
+      {shooting && permAsk ? (
+        <View style={st.dim}>
+          <View style={st.sheet}>
+            <View style={st.sheetIcon}><Text style={{ fontSize: 22 }}>📷</Text></View>
+            <Text style={st.sheetT}>{'담배와 꽁초를 찍으려면\n카메라가 필요해요'}</Text>
+            <P muted>찍은 사진은 이 기기와 내 계정에만 저장되고, 다른 사람에게 보이지 않아요.</P>
+            <Btn title="허용하기" onPress={() => closePerm(true)} />
+            <Btn title="나중에" kind="ghost" onPress={() => closePerm(false)} />
+          </View>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -314,6 +338,10 @@ const st = StyleSheet.create({
   finderText: { color: '#CFC2F7', fontFamily: F.body, textAlign: 'center', lineHeight: 22 },
   shutter: { width: 74, height: 74, borderRadius: 37, borderWidth: 4, borderColor: C.acc, alignSelf: 'center', alignItems: 'center', justifyContent: 'center' },
   shutterIn: { width: 56, height: 56, borderRadius: 28, backgroundColor: C.acc },
+  dim: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(42,34,56,0.45)', justifyContent: 'flex-end' },
+  sheet: { backgroundColor: C.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 24, paddingTop: 24, paddingBottom: 28, gap: 12, width: '100%', maxWidth: 480, alignSelf: 'center' },
+  sheetIcon: { width: 44, height: 44, borderRadius: 12, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  sheetT: { fontFamily: F.title, fontSize: 22, fontWeight: '700', lineHeight: 30, color: C.ink },
   q: { fontFamily: F.title, fontSize: 24, fontWeight: '700', lineHeight: 32, color: C.ink },
   timer: { fontFamily: F.title, fontSize: 56, color: C.ink, textAlign: 'center', marginTop: 30 },
 });
