@@ -1,5 +1,7 @@
 // 서버 주소는 공개값(EXPO_PUBLIC_*)만 앱에 넣는다. 비밀키는 절대 앱에 넣지 않는다(NFR-08).
-import { getToken } from './session';
+import { router } from 'expo-router';
+
+import { getToken, setToken } from './session';
 
 // 비워 두면('') 같은 도메인의 /api/v1 로 호출한다(EC2 Nginx 구성)
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
@@ -28,6 +30,11 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   }
   if (res.status === 204) return undefined as T;
   const body = await res.json().catch(() => ({}));
+  // 로그인이 풀렸거나 계정이 없어졌으면(시연 데이터를 새로 만든 경우 등) 로그인 화면으로 보낸다
+  if (res.status === 401 && opts.auth !== false) {
+    await setToken(null);
+    router.replace('/login');
+  }
   if (!res.ok || body.success === false) {
     throw new ApiError(res.status, body?.error?.code ?? 'ERROR', body?.error?.message ?? `오류 ${res.status}`);
   }
