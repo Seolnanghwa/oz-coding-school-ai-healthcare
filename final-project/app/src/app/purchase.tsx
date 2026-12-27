@@ -5,6 +5,7 @@ import { Text, TextInput, View } from 'react-native';
 import { Btn, Chip, ErrorText, H1, P, Screen } from '../components/ui';
 import { api } from '../lib/api';
 import { MOODS } from '../lib/labels';
+import { scanPhoto, takePhoto } from '../lib/photo';
 import { C, F } from '../lib/theme';
 import { st } from './login';
 
@@ -16,6 +17,18 @@ export default function PurchaseScreen() {
   const [other, setOther] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fromPhoto = async (kind: 'PACK' | 'RECEIPT') => {
+    const shot = await takePhoto().catch(() => null);
+    if (!shot) return;
+    setBusy(true);
+    try {
+      const r = await scanPhoto(shot, kind);
+      if (r.matched) { setPid(r.product.id); if (r.price) setPrice(String(r.price)); }
+      setMsg(r.matched ? `${r.message} · ${r.price ? r.price.toLocaleString() + '원' : ''}` : r.message);
+    } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
+  };
   useEffect(() => { api('/products/search').then((r) => setItems(r.items)).catch((e) => setErr(e.message)); }, []);
   const save = async () => {
     try {
@@ -27,7 +40,11 @@ export default function PurchaseScreen() {
   return (
     <Screen>
       <H1>담배를 샀어요</H1>
-      <P muted>사진·바코드 촬영은 카메라 연결 뒤에 열려요. 지금은 목록에서 골라 주세요.</P>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Btn title={busy ? '읽는 중…' : '담뱃갑 찍기'} kind="soft" style={{ flex: 1 }} disabled={busy} onPress={() => fromPhoto('PACK')} />
+        <Btn title={busy ? '읽는 중…' : '영수증 찍기'} kind="soft" style={{ flex: 1 }} disabled={busy} onPress={() => fromPhoto('RECEIPT')} />
+      </View>
+      {msg ? <P style={{ color: C.strong }}>{msg}</P> : <P muted>사진을 찍으면 브랜드와 가격을 채워 드려요. 직접 골라도 돼요.</P>}
       <Text style={{ fontFamily: F.body, color: C.muted }}>브랜드</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {items.map((p) => <Chip key={p.id} label={`${p.brand} ${p.name}`} on={pid === p.id} onPress={() => { setPid(p.id); setPrice(String(p.standard_price)); }} />)}

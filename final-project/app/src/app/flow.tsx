@@ -7,6 +7,7 @@ import { Stamp } from '../components/Stamp';
 import { Btn, Chip, ErrorText, H1, P, Screen } from '../components/ui';
 import { api } from '../lib/api';
 import { AFTER_MOOD } from '../lib/labels';
+import { scanPhoto, takePhoto } from '../lib/photo';
 import { C, F } from '../lib/theme';
 
 type Step = 'TAKE_PACK' | 'SHOOT_PACK' | 'SHOOT_ONE' | 'ASK_WANT' | 'DEEP' | 'ASK_EXTEND' | 'MED' | 'MOOD' | 'SMOKE_OK' | 'CHOOSE' |
@@ -27,6 +28,8 @@ export default function Flow() {
   const [breaths, setBreaths] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [ratio, setRatio] = useState<string | null>(null);
+  const [packMsg, setPackMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const medStart = useRef(0);
   const wanted = useRef<boolean | null>(null);
 
@@ -94,10 +97,27 @@ export default function Flow() {
     </View>
   );
 
-  const Finder = ({ label, onShot }: { label: string; onShot: () => void }) => (
+  // 촬영: 카메라로 찍고 다음으로. 담뱃갑은 글자를 읽어 제품을 기록한다
+  const Finder = ({ label, onShot, scan }: { label: string; onShot: () => void; scan?: 'PACK' }) => (
     <>
-      <View style={st.finder}><Text style={st.finderText}>{label}{'\n'}(카메라는 다음 업데이트에서 연결돼요)</Text></View>
-      <Pressable accessibilityRole="button" accessibilityLabel="촬영" onPress={onShot} style={st.shutter}><View style={st.shutterIn} /></Pressable>
+      <View style={st.finder}><Text style={st.finderText}>{busy ? '사진을 읽는 중…' : label}</Text></View>
+      <Pressable accessibilityRole="button" accessibilityLabel="촬영" disabled={busy} style={st.shutter}
+        onPress={async () => {
+          const shot = await takePhoto().catch(() => null);
+          if (shot && scan) {
+            setBusy(true);
+            try {
+              const r = await scanPhoto(shot, scan, eid);
+              setPackMsg(r.matched ? `${r.message}로 기록했어요` : r.message);
+            } catch (e: any) {
+              setPackMsg(e.message);
+            } finally {
+              setBusy(false);
+            }
+          }
+          if (shot) onShot();
+        }}><View style={st.shutterIn} /></Pressable>
+      <Pressable onPress={onShot}><Text style={[st.close, { textAlign: 'center' }]}>사진 없이 넘어가기</Text></Pressable>
     </>
   );
 
@@ -107,12 +127,13 @@ export default function Flow() {
       body = (<><H1>담뱃갑 꺼내세요.</H1><View style={{ flex: 1 }} /><Btn title="꺼냈어요" onPress={() => setStep('SHOOT_PACK')} /></>);
       break;
     case 'SHOOT_PACK':
-      body = (<><H1>담뱃갑 촬영합니다.</H1><Finder label="담뱃갑을 네모 안에" onShot={() => setStep('SHOOT_ONE')} /></>);
+      body = (<><H1>담뱃갑 촬영합니다.</H1><Finder label="담뱃갑을 네모 안에" scan="PACK" onShot={() => setStep('SHOOT_ONE')} /></>);
       break;
     case 'SHOOT_ONE':
       body = (
         <>
           <H1>{'담배 한 개비 꺼냅니다.\n한 개비 촬영하세요.'}</H1>
+          {packMsg ? <Text style={st.label}>{packMsg}</Text> : null}
           <Finder label="한 개비를 세로로" onShot={async () => { await saveCompanions(); setStep('ASK_WANT'); }} />
           <Text style={st.label}>누구와</Text>
           <View style={st.chips}>

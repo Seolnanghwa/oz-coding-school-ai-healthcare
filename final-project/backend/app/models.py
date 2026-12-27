@@ -180,6 +180,7 @@ class SmokingEvent(Base):
     place: Mapped[str | None] = mapped_column(String(60))
     entry_type: Mapped[str] = mapped_column(String(15), nullable=False, default="TAKEN_OUT")
     pack_photo_id: Mapped[int | None] = FK("media_files.id", nullable=True)
+    product_id: Mapped[int | None] = FK("cigarette_products.id", nullable=True)  # 담뱃갑 사진으로 알아낸 제품
     before_photo_id: Mapped[int | None] = FK("media_files.id", nullable=True)
     wants_to_smoke: Mapped[bool | None] = mapped_column(Boolean)
     deep_breath_done: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -436,3 +437,17 @@ class UserStamp(Base):
     smoking_event_id: Mapped[int | None] = FK("smoking_events.id", nullable=True)
     stage: Mapped[str | None] = mapped_column(String(10))
     stamped_at: Mapped[datetime] = NOW()
+
+
+class OcrScan(Base):
+    """사진 글자 읽기(CLOVA OCR) 결과 — 같은 사진을 다시 부르지 않도록 저장(가이드 '주의할 점')."""
+    __tablename__ = "ocr_scans"
+    id: Mapped[int] = PK()
+    user_id: Mapped[int] = FK("users.id")
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # PACK / RECEIPT
+    image_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    text_masked: Mapped[str | None] = mapped_column(Text)
+    result_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    product_id: Mapped[int | None] = FK("cigarette_products.id", nullable=True)
+    smoking_event_id: Mapped[int | None] = FK("smoking_events.id", nullable=True)
+    created_at: Mapped[datetime] = NOW()

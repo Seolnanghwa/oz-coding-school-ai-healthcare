@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..common import MOOD_LABEL, RATIO_LABEL, STAGE_LABEL, aware, kst, now_utc, ok, today_kst
 from ..db import get_db
-from ..models import (BreathingPattern, Companion, MeditationSession, SmokingEvent, User, UserSettings, UserStamp,
+from ..models import (BreathingPattern, CigaretteProduct, Companion, MeditationSession, SmokingEvent, User, UserSettings, UserStamp,
                       UserStreak)
 from ..security import current_user
 
@@ -203,6 +203,7 @@ def detail(eid: int, u: User = Depends(current_user), db: Session = Depends(get_
         "id": ev.id, "at": t.isoformat(), "date": t.date().isoformat(), "time": t.strftime("%H:%M"),
         "stage": ev.stage, "stage_label": STAGE_LABEL[ev.stage], "place": ev.place,
         "companions": [c.nickname for c in ev.companions], "companion_context": ev.companion_context,
+        "product": (lambda p: f"{p.brand} {p.name}" if p else None)(db.get(CigaretteProduct, ev.product_id) if ev.product_id else None),
         "mood": ev.mood, "mood_label": MOOD_LABEL.get(ev.mood or "", None), "outcome": ev.outcome,
         "finish_type": ev.finish_type, "smoked_ratio": ev.smoked_ratio, "photos": [], "timeline": timeline,
     })

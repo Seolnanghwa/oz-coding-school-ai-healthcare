@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import models  # noqa: F401  (표 등록)
-from .api import admin, auth, catalog, flow, health, home, me, meditation, records, stage
+from .api import admin, auth, catalog, flow, health, home, me, meditation, ocr, records, stage
 from .config import settings
 from .db import Base, engine
 
@@ -44,7 +44,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (health, auth, me, home, flow, meditation, records, stage, catalog, admin):
+for r in (health, auth, me, home, flow, meditation, records, stage, catalog, ocr, admin):
     app.include_router(r.router, prefix="/api/v1")
 
 

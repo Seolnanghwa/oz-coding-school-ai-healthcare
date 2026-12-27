@@ -38,12 +38,12 @@ npx expo start --web                     # http://localhost:8081
 - 시연 날 날짜를 맞추려면: `POST /api/v1/admin/seed` (헤더 `X-Admin-Key: <ADMIN_KEY>`) → 가상 계정만 지우고 다시 만든다.
 - 로컬: `python -m app.seed` (가상 사용자만 새로) / `python -m app.seed --reset` (모든 표 새로)
 
-## AI 기능 — 1주 돌아보기 한마디
+## 사진 기록 — CLOVA OCR + Claude
 
-- `GET /api/v1/records/ai-review` · 서버가 지난 1주 **숫자만**(피움·넣어 둠·3분 더·명상 분·자주 피운 시각) Claude Haiku에 보내 한마디 + 제안 한 가지를 받는다.
-- 도구 사용(tool use)으로 정해 둔 JSON 형식으로 받고, 사용자마다 **하루 1번만** 만들어 `reports` 표에 저장(비용 절약).
-- 키는 서버 환경 변수 `ANTHROPIC_API_KEY` 에만. 키가 없거나 호출이 실패하면 규칙으로 만든 문장으로 대신한다.
-- 이름 · 이메일 · 장소 · 함께한 사람 이름은 보내지 않는다.
+- `POST /api/v1/ocr/scan` (사진 파일, kind=PACK|RECEIPT) → 담뱃갑·영수증 글자를 CLOVA OCR로 읽고, Claude Haiku가 도구 사용(tool use)으로 브랜드·제품·가격·개수 JSON으로 정리 → 제품 목록과 맞춰 기록 칸을 채운다.
+- 흐름 화면의 담뱃갑 촬영은 그 흡연 기록에 제품을 붙이고, '담배를 샀어요' 화면은 브랜드·가격을 채운다.
+- 전화번호·카드번호 등은 지운 뒤 보낸다. 같은 사진은 다시 부르지 않도록 결과를 `ocr_scans` 표에 저장한다.
+- 키는 서버 환경 변수(`CLOVA_OCR_URL`, `CLOVA_OCR_SECRET`, `ANTHROPIC_API_KEY`)에만. 키가 없으면 목록에서 직접 고른다.
 
 ## 배포
 
@@ -65,7 +65,7 @@ npx expo start --web                     # http://localhost:8081
 | 명상 | 내 기본 명상, 네 가지 명상, 호흡 길이(단계별 잠금), 지난 명상 |
 | 나 | 나의 단계(①~⑱, 단계 올리기), 금연 도전(연속 일수 · 도장), 로그아웃 |
 
-촬영(담뱃갑 · 한 개비 · 꽁초)은 화면 흐름만 있고 카메라 연결은 다음 단계.
+촬영: 담뱃갑 · 영수증은 사진 → 글자 읽기 → 기록까지 연결. 한 개비 · 꽁초 사진은 찍기만 하고 저장·길이 판정은 다음 단계.
 
 ## 보안 원칙
 

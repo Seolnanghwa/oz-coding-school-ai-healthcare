@@ -23,3 +23,9 @@ services:
         value: "1"
       - key: DEMO_PASSWORD
         value: sum1234!
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: CLOVA_OCR_URL
+        sync: false
+      - key: CLOVA_OCR_SECRET
+        sync: false

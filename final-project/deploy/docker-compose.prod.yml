@@ -30,6 +30,8 @@ services:
       SEED_ON_START: ${SEED_ON_START:-1}
       DEMO_PASSWORD: ${DEMO_PASSWORD}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLOVA_OCR_URL: ${CLOVA_OCR_URL:-}
+      CLOVA_OCR_SECRET: ${CLOVA_OCR_SECRET:-}
     expose:
       - "8000"
 

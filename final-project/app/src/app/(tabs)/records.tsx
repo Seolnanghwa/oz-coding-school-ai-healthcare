@@ -24,15 +24,11 @@ export default function Records() {
   const [type, setType] = useState('ALL');
   const [sum, setSum] = useState<any>(null);
   const [list, setList] = useState<any>(null);
-  const [ai, setAi] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
 
   useFocusEffect(useCallback(() => {
     setErr(null);
-    if (tab === 'sum') {
-      api(`/records/summary?period=${period}`).then(setSum).catch((e) => setErr(e.message));
-      if (!ai) api('/records/ai-review').then(setAi).catch(() => {});
-    }
+    if (tab === 'sum') api(`/records/summary?period=${period}`).then(setSum).catch((e) => setErr(e.message));
     else api(`/records?type=${type}&days=14`).then(setList).catch((e) => setErr(e.message));
   }, [tab, period, type]));
 
@@ -51,14 +47,6 @@ export default function Records() {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {PERIODS.map((p) => <Chip key={p.code} label={p.label} on={period === p.code} onPress={() => setPeriod(p.code)} />)}
           </View>
-          {ai ? (
-            <Card style={{ backgroundColor: C.soft, borderColor: C.soft, gap: 6 }}>
-              <Text style={[st.k, { color: C.strong }]}>{ai.source === 'ai' ? 'AI 1주 돌아보기 · Claude' : '1주 돌아보기'}</Text>
-              <Text style={st.row}>{ai.comment}</Text>
-              <Text style={[st.row, { color: C.strong }]}>이번 주에 해 볼 것 · {ai.suggestion}</Text>
-              <Text style={st.small}>{ai.source === 'ai' ? '기록 숫자만 보고 AI가 쓴 한마디예요 · 하루 1번 새로 써요' : '기록 숫자로 만든 한마디예요'}</Text>
-            </Card>
-          ) : null}
           {!sum ? <Loading /> : (
             <>
               <View style={{ flexDirection: 'row', gap: 10 }}>
