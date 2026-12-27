@@ -2,8 +2,8 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Brand } from '../components/Brand';
-import { Btn, ErrorText, H1, P, Screen } from '../components/ui';
+import { Brand, Logo } from '../components/Brand';
+import { Btn, ErrorText, P, Screen } from '../components/ui';
 import { api } from '../lib/api';
 import { setToken } from '../lib/session';
 import { C, F } from '../lib/theme';
@@ -30,9 +30,11 @@ export default function Login() {
 
   return (
     <Screen>
-      <View style={{ marginTop: 24 }}><Brand /></View>
-      <H1 style={{ marginTop: 28 }}>{'깊은 심호흡\n세 번 하겠습니다.'}</H1>
-      <P muted>피우지 말라고 하지 않아요. 피우기 전에 한 번 멈추는 연습부터 함께해요.</P>
+      <View style={{ alignItems: 'center', gap: 6, marginTop: 8 }}>
+        <Logo full size={190} />
+        <Brand size={22} />
+      </View>
+      <P muted style={{ textAlign: 'center' }}>피우지 말라고 하지 않아요. 피우기 전에 한 번 멈추는 연습부터 함께해요.</P>
       <View style={{ gap: 10, marginTop: 10 }}>
         <TextInput style={st.input} placeholder="이메일" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} placeholderTextColor={C.muted} />
         <TextInput style={st.input} placeholder="비밀번호" secureTextEntry value={pw} onChangeText={setPw} placeholderTextColor={C.muted} onSubmitEditing={() => go()} />

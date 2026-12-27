@@ -25,7 +25,7 @@ export default function Home() {
   return (
     <Screen>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <Brand />
+        <Brand mark />
         <Text style={st.meta}>{d ? `${d.stage_label}` : ''}</Text>
       </View>
       <ErrorText msg={err} />
