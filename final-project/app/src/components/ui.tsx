@@ -4,10 +4,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { C, F } from '../lib/theme';
 
-export function Screen({ children, scroll = true, pad = true }: { children: ReactNode; scroll?: boolean; pad?: boolean }) {
+export function Screen({ children, scroll = true, pad = true, bg }: { children: ReactNode; scroll?: boolean; pad?: boolean; bg?: string }) {
   const inner = <View style={[s.inner, pad && { padding: 22 }]}>{children}</View>;
   return (
-    <SafeAreaView style={s.safe} edges={['top']}>
+    <SafeAreaView style={[s.safe, bg ? { backgroundColor: bg } : null]} edges={['top']}>
       {scroll ? <ScrollView contentContainerStyle={{ flexGrow: 1 }}>{inner}</ScrollView> : inner}
     </SafeAreaView>
   );

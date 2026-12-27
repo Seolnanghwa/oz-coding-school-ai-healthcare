@@ -11,6 +11,9 @@ from ..stats import stage_progress, stamp_total
 
 router = APIRouter(tags=["단계·금연 도전"])
 
+# 단계가 오른 이유 (방금 마친 단계 기준, {n} = 채운 횟수)
+REASONS = {"RECORD": "꺼낸 담배 {n}번을 끝까지 빠짐없이 기록했어요.", "DELAY": "심호흡 3번과 '3분 더'를 {n}번 이어 갔어요.",
+           "MEDITATE": "명상 뒤 담배를 넣어 둔 날이 {n}번 쌓였어요."}
 UNLOCKS = {"DELAY": ["호흡 길이 4·4 · 4·5 열림", "꺼내면 심호흡 3번이 기본"], "MEDITATE": ["호흡 길이 5·5 · 5·7 열림", "3분 더 대신 내 기본 명상"],
            "QUIT": ["호흡 길이 6·6 · 6·8 열림", "금연 도전과 도장"]}
 
@@ -40,7 +43,9 @@ def stage_up(u: User = Depends(current_user), db: Session = Depends(get_db)):
     s = UserStamp(user_id=u.id, kind="STAGE_UP", stage=nxt)
     db.add(s)
     db.commit()
-    return ok({"stage": nxt, "stage_label": STAGE_LABEL[nxt], "stamp": {"kind": "STAGE_UP", "stamp_id": s.id}, "changes": UNLOCKS.get(nxt, [])})
+    prev = STAGE_ORDER[STAGE_ORDER.index(nxt) - 1]
+    return ok({"stage": nxt, "stage_label": STAGE_LABEL[nxt], "stamp": {"kind": "STAGE_UP", "stamp_id": s.id},
+               "reason": REASONS[prev].format(n=p["progress"]["done"]), "changes": UNLOCKS.get(nxt, [])})
 
 
 @router.post("/me/stage/back", summary="이전 단계로 돌아가기 (FR-401)")

@@ -2,18 +2,20 @@ import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { DEEP, Orb, T33 } from '../components/Orb';
+import { DEEP, Orb, T33, type Pattern } from '../components/Orb';
 import { Stamp } from '../components/Stamp';
-import { Btn, Chip, ErrorText, H1, P, Screen } from '../components/ui';
+import { Btn, Card, Chip, ErrorText, H1, P, Screen } from '../components/ui';
 import { api } from '../lib/api';
-import { AFTER_MOOD } from '../lib/labels';
+import { AFTER_MOOD, MODE_LABEL } from '../lib/labels';
 import { scanPhoto, takePhoto } from '../lib/photo';
 import { C, F } from '../lib/theme';
 
 type Step = 'TAKE_PACK' | 'SHOOT_PACK' | 'SHOOT_ONE' | 'ASK_WANT' | 'DEEP' | 'ASK_EXTEND' | 'MED' | 'MOOD' | 'SMOKE_OK' | 'CHOOSE' |
   'SMOKING' | 'BUTT' | 'HELD' | 'ONE_MORE' | 'WELL';
 
-const MED_SEC = 180;
+const MED_SEC = 180; // 기본 설정을 못 불러왔을 때만 쓴다
+
+const minLabel = (sec: number) => (sec % 60 ? `${Math.floor(sec / 60)}분 ${sec % 60}초` : `${sec / 60}분`);
 
 /** 흡연 흐름 F-02 ~ F-15 (화면 번호는 04 와이어프레임). 촬영 칸은 카메라 연결 전까지 눌러서 넘어간다. */
 export default function Flow() {
@@ -25,6 +27,8 @@ export default function Flow() {
   const [err, setErr] = useState<string | null>(null);
   const [sid, setSid] = useState<number | null>(null);
   const [left, setLeft] = useState(MED_SEC);
+  // 내 기본 명상(명상 탭에서 정한 종류 · 시간 · 호흡 길이)을 흐름 안 명상에도 그대로 쓴다
+  const [med, setMed] = useState<{ mode: string; sec: number; code: string; pat: Pattern }>({ mode: 'BREATHING', sec: MED_SEC, code: 'T33', pat: T33 });
   const [breaths, setBreaths] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [ratio, setRatio] = useState<string | null>(null);
@@ -37,6 +41,12 @@ export default function Flow() {
     api('/smoking-events', { body: { entry_type: entry, client_id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` } })
       .then((r) => setEid(r.event_id)).catch((e) => setErr(e.message));
     api('/companions').then((r) => setComps(r.items)).catch(() => {});
+    Promise.all([api('/meditation/home'), api('/breathing-patterns')]).then(([h, p]) => {
+      const d = h.default;
+      const code = d.mode === 'DEEP_BREATH' ? 'DEEP' : d.pattern_code;
+      const pat = p.items.find((x: any) => x.code === code) ?? T33;
+      setMed({ mode: d.mode, sec: d.duration_sec || MED_SEC, code: d.pattern_code, pat });
+    }).catch(() => {});
   }, []);
 
   // 명상 남은 시간 · 흡연 중 지난 시간
@@ -63,16 +73,16 @@ export default function Flow() {
     companion_context: picked.length ? 'WITH_OTHERS' : 'ALONE', companion_ids: picked,
   });
   const startMed = async (trigger = 'CRAVING_FLOW') => {
-    const r = await call('/meditation-sessions', 'POST', { trigger_type: trigger, mode: 'BREATHING', pattern_code: 'T33', smoking_event_id: eid, planned_sec: MED_SEC });
+    const r = await call('/meditation-sessions', 'POST', { trigger_type: trigger, mode: med.mode, pattern_code: med.code, smoking_event_id: eid, planned_sec: med.sec });
     setSid(r?.session_id ?? null);
-    setLeft(MED_SEC);
+    setLeft(med.sec);
     setBreaths(0);
     medStart.current = Date.now();
     setStep('MED');
   };
   const endMed = () => setStep('MOOD');
   const saveMood = async (mood: string) => {
-    if (sid) await call(`/meditation-sessions/${sid}`, 'PATCH', { actual_sec: Math.round((Date.now() - medStart.current) / 1000), is_completed: true, breath_count: breaths, after_mood: mood });
+    if (sid) await call(`/meditation-sessions/${sid}`, 'PATCH', { actual_sec: Math.round((Date.now() - medStart.current) / 1000), is_completed: true, breath_count: breaths, counting_rounds: med.mode === 'COUNTING' ? Math.floor(breaths / 10) : undefined, after_mood: mood });
     setStep('SMOKE_OK');
   };
   const keep = async () => {
@@ -171,7 +181,7 @@ export default function Flow() {
     case 'ASK_EXTEND':
       body = (
         <>
-          <H1>{'이어서 3분\n더 지속할까요?'}</H1>
+          <H1>{`이어서 ${minLabel(med.sec)}\n더 지속할까요?`}</H1>
           <View style={{ flex: 1 }} />
           <Btn title="네, 이어가기" onPress={async () => { await call(`/smoking-events/${eid}/extend`, 'PATCH', { extended: true }); startMed(); }} />
           <Btn title="아니오, 여기서 멈추기" kind="ghost" onPress={async () => { await call(`/smoking-events/${eid}/extend`, 'PATCH', { extended: false }); setStep('CHOOSE'); }} />
@@ -181,8 +191,8 @@ export default function Flow() {
     case 'MED':
       body = (
         <>
-          <Text style={st.label}>호흡 명상 · 남은 {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</Text>
-          <View style={{ flex: 1, justifyContent: 'center' }}><Orb pattern={T33} onBreath={setBreaths} /></View>
+          <Text style={st.label}>{MODE_LABEL[med.mode] ?? '호흡 명상'} · {med.pat.label ? `${med.pat.label} · ` : ''}남은 {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</Text>
+          <View style={{ flex: 1, justifyContent: 'center' }}><Orb pattern={med.pat} onBreath={setBreaths} center={med.mode === 'COUNTING' ? String((breaths % 10) + 1) : undefined} /></View>
           <Btn title="여기서 마치기" kind="soft" onPress={endMed} />
         </>
       );
@@ -213,7 +223,7 @@ export default function Flow() {
           <H1>어떻게 할까요?</H1>
           <View style={{ flex: 1 }} />
           <Btn title="지금 피우기" onPress={smoke} />
-          <Btn title="조금 기다리기 (3분 명상)" kind="soft" onPress={() => startMed()} />
+          <Btn title={`조금 기다리기 (${minLabel(med.sec)} 명상)`} kind="soft" onPress={() => startMed()} />
           <Btn title="넣어 두기" kind="ghost" onPress={keep} />
         </>
       );
@@ -245,14 +255,18 @@ export default function Flow() {
       body = (
         <>
           <View style={{ flex: 1, justifyContent: 'center', gap: 22 }}>
-            <Stamp text="참 잘 참았습니다" />
+            <Stamp big="참 잘" small="참았습니다" />
             <H1 style={{ textAlign: 'center' }}>참 잘 참았습니다.</H1>
           </View>
-          <Text style={st.label}>숨 한모금 한 번 더 할까요?</Text>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Btn title="아니오" kind="soft" style={{ flex: 1 }} onPress={async () => { await call(`/smoking-events/${eid}/one-more`, 'PATCH', { one_more: false }); setStep('WELL'); }} />
-            <Btn title="네" style={{ flex: 1 }} onPress={async () => { const r = await call(`/smoking-events/${eid}/one-more`, 'PATCH', { one_more: true, duration_sec: 180 }); setSid(r?.session_id ?? null); setStep('ONE_MORE'); }} />
-          </View>
+          <Card style={{ gap: 14 }}>
+            <Text style={st.label}>이어지는 질문</Text>
+            <Text style={st.q}>{'숨 한모금\n한 번 더 할까요?'}</Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Btn title="아니오" kind="soft" style={{ flex: 1 }} onPress={async () => { await call(`/smoking-events/${eid}/one-more`, 'PATCH', { one_more: false }); setStep('WELL'); }} />
+              <Btn title="네" style={{ flex: 1 }} onPress={async () => { const r = await call(`/smoking-events/${eid}/one-more`, 'PATCH', { one_more: true, duration_sec: med.sec }); setSid(r?.session_id ?? null); setStep('ONE_MORE'); }} />
+            </View>
+            <P muted style={{ fontSize: 12.5 }}>{`네를 고르면 심호흡 3번을 하고 마쳐요`}</P>
+          </Card>
         </>
       );
       break;
@@ -272,18 +286,18 @@ export default function Flow() {
       body = (
         <>
           <View style={{ flex: 1, justifyContent: 'center', gap: 22 }}>
-            <Stamp text="참 잘 하셨습니다" />
+            <Stamp big="참 잘" small="하셨습니다" />
             <H1 style={{ textAlign: 'center' }}>참 잘 하셨습니다.</H1>
-            {ratio ? <P muted style={{ textAlign: 'center' }}>꽁초 판정 · {ratio}</P> : null}
+            <P muted style={{ textAlign: 'center' }}>{ratio ? `오늘 기록에 남겼어요 · 꽁초 ${ratio}` : '오늘 기록에 남겼어요'}</P>
           </View>
-          <Btn title="홈으로" onPress={() => router.replace('/(tabs)')} />
-          <Btn title="흡연 기록 보기" kind="ghost" onPress={() => router.replace('/(tabs)/records')} />
+          <Btn title="오늘 집계 보기" onPress={() => router.replace('/(tabs)/records')} />
+          <Btn title="홈으로" kind="ghost" onPress={() => router.replace('/(tabs)')} />
         </>
       );
   }
 
   return (
-    <Screen scroll={false}>
+    <Screen scroll={false} bg={step === 'HELD' || step === 'WELL' ? '#F4EFFF' : undefined}>
       {top}
       <ErrorText msg={err} />
       {body}
@@ -300,5 +314,6 @@ const st = StyleSheet.create({
   finderText: { color: '#CFC2F7', fontFamily: F.body, textAlign: 'center', lineHeight: 22 },
   shutter: { width: 74, height: 74, borderRadius: 37, borderWidth: 4, borderColor: C.acc, alignSelf: 'center', alignItems: 'center', justifyContent: 'center' },
   shutterIn: { width: 56, height: 56, borderRadius: 28, backgroundColor: C.acc },
+  q: { fontFamily: F.title, fontSize: 24, fontWeight: '700', lineHeight: 32, color: C.ink },
   timer: { fontFamily: F.title, fontSize: 56, color: C.ink, textAlign: 'center', marginTop: 30 },
 });

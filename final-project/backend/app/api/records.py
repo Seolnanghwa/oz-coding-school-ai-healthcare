@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..common import MOOD_LABEL, RATIO_LABEL, kst, kst_day_range, ok, today_kst
 from ..db import get_db
-from ..models import Purchase, ReceivedCigarette, SmokingEvent, User
+from ..models import MediaFile, Purchase, ReceivedCigarette, SmokingEvent, User
 from ..security import current_user
 from ..stats import counts, events_between, sessions_between, summary
 
@@ -90,4 +90,25 @@ def butts(u: User = Depends(current_user), db: Session = Depends(get_db)):
     q = (select(SmokingEvent).where(SmokingEvent.user_id == u.id, SmokingEvent.smoked_ratio.is_not(None))
          .order_by(SmokingEvent.taken_out_at.desc()).limit(60))
     return ok({"items": [{"event_id": x.id, "date": kst(x.taken_out_at).date().isoformat(), "smoked_ratio": x.smoked_ratio,
-                          "label": RATIO_LABEL[x.smoked_ratio], "thumb_url": None} for x in db.scalars(q)]})
+                          "label": RATIO_LABEL[x.smoked_ratio], "finish_type": x.finish_type, "place": x.place,
+                          "time": kst(x.taken_out_at).strftime("%H:%M"), "has_photo": bool(x.after_photo_id),
+                          "thumb_url": None} for x in db.scalars(q)]})
+
+
+ALBUM_KIND = {"PACK": "담뱃갑", "SINGLE": "한 개비", "BUTT": "꽁초", "PURCHASE": "산 담배", "VIDEO": "영상"}
+
+
+@router.get("/album", summary="앨범 (FR-507)")
+def album(kind: str = Query("ALL"), days: int = Query(14, ge=1, le=90), u: User = Depends(current_user), db: Session = Depends(get_db)):
+    s, _ = kst_day_range(today_kst() - timedelta(days=days - 1))
+    q = select(MediaFile).where(MediaFile.user_id == u.id, MediaFile.type.in_(["PHOTO", "VIDEO"]), MediaFile.deleted_at.is_(None),
+                                MediaFile.created_at >= s)
+    if kind != "ALL":
+        q = q.where(MediaFile.type == "VIDEO") if kind == "VIDEO" else q.where(MediaFile.kind == kind)
+    days_out: dict[str, list] = {}
+    for m in db.scalars(q.order_by(MediaFile.created_at.desc()).limit(300)):
+        k = "VIDEO" if m.type == "VIDEO" else (m.kind or "PACK")
+        days_out.setdefault(kst(m.created_at).date().isoformat(), []).append(
+            {"media_id": m.id, "kind": k, "label": ALBUM_KIND.get(k, k), "time": kst(m.created_at).strftime("%H:%M"),
+             "placeholder": m.storage_key.startswith("placeholder/"), "url": None})
+    return ok({"days": [{"date": d, "items": it} for d, it in days_out.items()]})

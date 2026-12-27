@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 from .common import KST, STEPS, STREAK_DAYS, today_kst
 from .config import settings
 from .db import Base, SessionLocal, engine
-from .models import (BgmTrack, BreathingPattern, CigaretteProduct, Companion, Consent, FreqSequence, FreqSequencePoint,
+from .models import (MediaFile, BgmTrack, BreathingPattern, CigaretteProduct, Companion, Consent, FreqSequence, FreqSequencePoint,
                         HabitProfile, MeditationSession, PreMeditationAlert, Purchase, QuitAttempt, ReceivedCigarette,
                         SmokingEvent, Store, StreakMilestone, User, UserIdentity, UserSettings, UserStageHistory, UserStamp,
                         UserStreak)
@@ -86,6 +86,15 @@ def reference(db):
 def pick_slot(rng):
     h, m, _ = rng.choices(SLOTS, weights=[w for *_, w in SLOTS])[0]
     return h, m + rng.randint(-25, 25)
+
+
+def _photo(db, uid: int, kind: str, at: datetime) -> int:
+    """앨범용 사진 자리(실제 파일 없이 회색 자리 그림으로 보인다)."""
+    m = MediaFile(user_id=uid, type="PHOTO", kind=kind, storage_key=f"placeholder/{kind.lower()}", mime_type="image/png",
+                  size_bytes=0, width=600, height=600, memo="가상 데이터", created_at=at)
+    db.add(m)
+    db.flush()
+    return m.id
 
 
 def make_user(db, idx: int, stage: str, rng: random.Random, now: datetime, pw_hash: str, demo_login: bool = False):
@@ -164,6 +173,10 @@ def make_user(db, idx: int, stage: str, rng: random.Random, now: datetime, pw_ha
             db.add(ev)
             db.flush()
             events += 1
+            if demo_login:  # 시연 계정에는 앨범을 채울 사진 자리를 단다
+                if ev.entry_type != "CENTER_BUTTON":
+                    ev.pack_photo_id = _photo(db, u.id, "PACK", t)
+                    ev.before_photo_id = _photo(db, u.id, "SINGLE", t + timedelta(seconds=40))
             if ev.extended and cur in ("MEDITATE", "QUIT"):
                 dur = rng.choice([180, 180, 300])
                 ms = MeditationSession(user_id=u.id, trigger_type="CRAVING_FLOW", mode=st.meditation_mode, pattern_id=st.pattern_id,
@@ -187,6 +200,8 @@ def make_user(db, idx: int, stage: str, rng: random.Random, now: datetime, pw_ha
                 ev.finish_type = "STUBBED" if rng.random() < {"RECORD": .1, "DELAY": .3, "MEDITATE": .45, "QUIT": .5}[cur] else "DONE"
                 ev.smoked_ratio = "FULL" if ev.finish_type == "DONE" else rng.choice(["TWO_THIRDS", "TWO_THIRDS", "ONE_THIRD"])
                 ev.ratio_auto = True
+                if demo_login and ev.entry_type != "CENTER_BUTTON":
+                    ev.after_photo_id = _photo(db, u.id, "BUTT", ev.lit_at + timedelta(minutes=6))
                 if rng.random() < .8:
                     db.add(UserStamp(user_id=u.id, kind="WELL_DONE", smoking_event_id=ev.id, stage=cur, stamped_at=ev.lit_at + timedelta(minutes=6)))
         # 따로 한 명상(직접 시작·미리 숨 고르기)
@@ -205,7 +220,8 @@ def make_user(db, idx: int, stage: str, rng: random.Random, now: datetime, pw_ha
             t = kst_dt(d, rng.choice([8, 12, 19]), rng.randint(0, 59))
             if t < now:
                 db.add(Purchase(user_id=u.id, product_id=rng.randint(1, len(PRODUCTS)), store_id=rng.randint(1, 3), input_method="PHOTO",
-                                price=4500, quantity=1, purchased_at=t, mood=rng.choice(MOODS)))
+                                price=4500, quantity=1, purchased_at=t, mood=rng.choice(MOODS),
+                                photo_id=_photo(db, u.id, "PURCHASE", t) if demo_login else None))
         if rng.random() < .15:
             c = rng.choice(comps)
             t = kst_dt(d, rng.choice([10, 15, 21]), rng.randint(0, 59))

@@ -1,25 +1,38 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { F } from '../lib/theme';
 
 const SEAL = '#7A3CB8';
+const KIDS = require('../../assets/images/stamp-kids.png');
 
-export function Stamp({ text }: { text: string }) {
-  const [a, b] = text.split(' ').length > 2 ? [text.split(' ').slice(0, 2).join(' '), text.split(' ').slice(2).join(' ')] : [text, ''];
+/**
+ * 보라색 도장 (UX 캔버스 Flow14 · Flow15 · Stage_Up 그대로).
+ * 바깥 굵은 원 + 안쪽 가는 원, 위에 '숨 한모금', 가운데 큰 글씨 두 줄, 아이 그림을 연하게 깐다.
+ */
+export function Stamp({ big, small }: { big: string; small: string }) {
   return (
-    <View style={st.outer}>
+    <View style={st.outer} accessible accessibilityLabel={`숨 한모금 도장, ${big} ${small}`}>
       <View style={st.inner}>
-        <Text style={st.small}>숨 한모금</Text>
-        <Text style={st.big}>{a}</Text>
-        {b ? <Text style={st.big}>{b}</Text> : null}
+        <Image source={KIDS} style={st.kids} resizeMode="contain" />
+        <Text style={st.brand}>숨 한모금</Text>
+        <Text style={st.big}>{big}</Text>
+        <Text style={st.small}>{small}</Text>
       </View>
     </View>
   );
 }
 
 const st = StyleSheet.create({
-  outer: { width: 170, height: 170, borderRadius: 85, borderWidth: 5, borderColor: SEAL, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-8deg' }], alignSelf: 'center' },
-  inner: { width: 146, height: 146, borderRadius: 73, borderWidth: 1.5, borderColor: SEAL, alignItems: 'center', justifyContent: 'center' },
-  small: { fontFamily: F.body, fontSize: 12, color: SEAL, marginBottom: 4 },
-  big: { fontFamily: F.title, fontSize: 24, fontWeight: '700', color: SEAL, lineHeight: 30 },
+  outer: {
+    width: 168, height: 168, borderRadius: 84, borderWidth: 5, borderColor: SEAL, alignItems: 'center', justifyContent: 'center',
+    transform: [{ rotate: '-10deg' }], opacity: 0.92, alignSelf: 'center',
+  },
+  inner: {
+    width: 140, height: 140, borderRadius: 70, borderWidth: 1.5, borderColor: SEAL, overflow: 'hidden',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  kids: { position: 'absolute', left: 10, top: 42, width: 120, height: 65, opacity: 0.2 },
+  brand: { fontFamily: F.title, fontWeight: '700', fontSize: 13, letterSpacing: 1, color: SEAL },
+  big: { fontFamily: F.title, fontWeight: '700', fontSize: 30, lineHeight: 34, color: SEAL, marginTop: 4 },
+  small: { fontFamily: F.title, fontWeight: '700', fontSize: 22, lineHeight: 26, color: SEAL },
 });

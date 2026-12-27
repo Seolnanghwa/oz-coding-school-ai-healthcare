@@ -3,7 +3,7 @@ import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 
 import { C, F } from '../lib/theme';
 
-export type Pattern = { inhale_ms: number; hold_top_ms: number; exhale_ms: number; hold_bottom_ms: number };
+export type Pattern = { inhale_ms: number; hold_top_ms: number; exhale_ms: number; hold_bottom_ms: number; label?: string };
 export const DEEP: Pattern = { inhale_ms: 2500, hold_top_ms: 1000, exhale_ms: 5000, hold_bottom_ms: 1500 };
 export const T33: Pattern = { inhale_ms: 2500, hold_top_ms: 500, exhale_ms: 2500, hold_bottom_ms: 500 };
 

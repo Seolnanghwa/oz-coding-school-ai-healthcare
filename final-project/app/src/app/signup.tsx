@@ -53,9 +53,14 @@ export default function Signup() {
           <Text style={{ fontFamily: F.body, fontSize: 16, fontWeight: '600', color: C.ink }}>{reqOk ? '☑' : '☐'} 전체 동의</Text>
         </Pressable>
         {ITEMS.map((i) => (
-          <Pressable key={i.type} onPress={() => setAgree({ ...agree, [i.type]: !agree[i.type] })}>
-            <Text style={{ fontFamily: F.body, fontSize: 15, color: C.ink }}>{agree[i.type] ? '☑' : '☐'} {i.label}{i.req ? ' (필수)' : ''}</Text>
-          </Pressable>
+          <View key={i.type} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Pressable style={{ flex: 1 }} onPress={() => setAgree({ ...agree, [i.type]: !agree[i.type] })}>
+              <Text style={{ fontFamily: F.body, fontSize: 15, color: C.ink }}>{agree[i.type] ? '☑' : '☐'} {i.label}{i.req ? ' (필수)' : ''}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="link" accessibilityLabel={`${i.label} 보기`} hitSlop={8} onPress={() => router.push(`/terms?type=${i.type}`)}>
+              <Text style={{ fontFamily: F.body, fontSize: 13, color: C.strong, textDecorationLine: 'underline' }}>보기</Text>
+            </Pressable>
+          </View>
         ))}
       </View>
       <ErrorText msg={err} />

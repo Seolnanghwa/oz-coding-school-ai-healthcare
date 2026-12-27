@@ -7,6 +7,10 @@ import { api } from '../../lib/api';
 import { PERIODS } from '../../lib/labels';
 import { C, F } from '../../lib/theme';
 
+const ALBUM = [
+  { code: 'ALL', label: '전체' }, { code: 'PACK', label: '담뱃갑' }, { code: 'SINGLE', label: '한 개비' }, { code: 'BUTT', label: '꽁초' },
+  { code: 'PURCHASE', label: '산 담배' }, { code: 'VIDEO', label: '영상' },
+];
 const TYPES = [
   { code: 'ALL', label: '전체' }, { code: 'SMOKED', label: '피움' }, { code: 'KEPT', label: '넣어 둠' },
   { code: 'PURCHASED', label: '샀음' }, { code: 'RECEIVED', label: '받음' },
@@ -19,7 +23,9 @@ function Delta({ v, good }: { v: number; good: 'up' | 'down' }) {
 }
 
 export default function Records() {
-  const [tab, setTab] = useState<'sum' | 'list'>('sum');
+  const [tab, setTab] = useState<'sum' | 'list' | 'album'>('sum');
+  const [akind, setAkind] = useState('ALL');
+  const [album, setAlbum] = useState<any>(null);
   const [period, setPeriod] = useState('WEEK');
   const [type, setType] = useState('ALL');
   const [sum, setSum] = useState<any>(null);
@@ -29,17 +35,21 @@ export default function Records() {
   useFocusEffect(useCallback(() => {
     setErr(null);
     if (tab === 'sum') api(`/records/summary?period=${period}`).then(setSum).catch((e) => setErr(e.message));
-    else api(`/records?type=${type}&days=14`).then(setList).catch((e) => setErr(e.message));
-  }, [tab, period, type]));
+    else if (tab === 'list') api(`/records?type=${type}&days=14`).then(setList).catch((e) => setErr(e.message));
+    else { setAlbum(null); api(`/records/album?kind=${akind}&days=7`).then(setAlbum).catch((e) => setErr(e.message)); }
+  }, [tab, period, type, akind]));
 
   const max = Math.max(1, ...(sum?.daily ?? []).map((x: any) => x.smoked + x.kept));
   return (
     <Screen>
-      <H1>흡연 기록</H1>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <H1>흡연 기록</H1>
+        <Pressable accessibilityRole="link" onPress={() => router.push('/butts')}><Text style={st.link}>꽁초 모아 보기 ›</Text></Pressable>
+      </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Chip label="요약" on={tab === 'sum'} onPress={() => setTab('sum')} />
         <Chip label="기록" on={tab === 'list'} onPress={() => setTab('list')} />
-        <Chip label="앨범" onPress={() => setErr('앨범은 촬영 연결 뒤에 열려요')} />
+        <Chip label="앨범" on={tab === 'album'} onPress={() => setTab('album')} />
       </View>
       <ErrorText msg={err} />
       {tab === 'sum' ? (
@@ -81,8 +91,37 @@ export default function Records() {
                 <Text style={st.row}>장소 {sum.top_places.join(' · ') || '-'}</Text>
                 <Text style={st.row}>함께 {sum.top_companions.join(' · ') || '-'}</Text>
               </Card>
+              <Pressable accessibilityRole="button" onPress={() => router.push('/weekly')} style={st.item}>
+                <View style={{ flex: 1 }}>
+                  <Text style={st.row}>1주 돌아보기</Text>
+                  <Text style={st.small}>지난주와 비교해 피움 · 넣어 둠 · 꽁초 · 3분 더</Text>
+                </View>
+                <Text style={st.link}>›</Text>
+              </Pressable>
             </>
           )}
+        </>
+      ) : tab === 'album' ? (
+        <>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {ALBUM.map((p) => <Chip key={p.code} label={p.label} on={akind === p.code} onPress={() => setAkind(p.code)} />)}
+          </View>
+          {!album ? <Loading /> : album.days.length === 0 ? (
+            <Card style={{ gap: 6 }}><Text style={st.row}>아직 사진이 없어요</Text><Text style={st.small}>담배를 꺼낼 때 사진을 찍으면 여기에 모여요</Text></Card>
+          ) : album.days.map((d: any) => (
+            <View key={d.date} style={{ gap: 8 }}>
+              <Text style={st.day}>{d.date}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {d.items.map((m: any) => (
+                  <View key={m.media_id} style={st.tile} accessible accessibilityLabel={`${m.label} 사진 ${m.time}`}>
+                    <Text style={st.tileTime}>{m.time}</Text>
+                    <Text style={st.pill}>{m.label}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ))}
+          <Text style={st.small}>사진은 본인만 볼 수 있어요 · 최근 7일</Text>
         </>
       ) : (
         <>
@@ -117,4 +156,9 @@ const st = StyleSheet.create({
   small: { fontFamily: F.body, fontSize: 12, color: C.muted },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: 14, padding: 12 },
   time: { fontFamily: F.title, fontSize: 16, color: C.strong, width: 48 },
+  link: { fontFamily: F.body, fontSize: 14, fontWeight: '600', color: C.strong },
+  day: { fontFamily: F.body, fontSize: 13, fontWeight: '600', color: C.strong, marginTop: 6 },
+  tile: { width: '32%', height: 104, borderRadius: 12, backgroundColor: '#E2D8F8', padding: 6, justifyContent: 'space-between' },
+  tileTime: { alignSelf: 'flex-end', fontFamily: F.body, fontSize: 11, color: '#8D80AA' },
+  pill: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.85)', fontFamily: F.body, fontSize: 11, color: C.ink, overflow: 'hidden' },
 });

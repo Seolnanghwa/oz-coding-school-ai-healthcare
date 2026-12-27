@@ -34,17 +34,24 @@ export default function Me() {
     }
   };
 
-  if (up)
+  // P-03 단계가 올랐어요 (UX 캔버스 Stage_Up 그대로)
+  if (up) {
+    const [roman, ...name] = up.stage_label.split(' ');
     return (
-      <Screen>
-        <View style={{ flex: 1, justifyContent: 'center', gap: 18 }}>
-          <Stamp text="단계가 올랐어요" />
-          <H1 style={{ textAlign: 'center' }}>{up.stage_label}</H1>
-          {up.changes.map((c: string) => <P key={c} style={{ textAlign: 'center' }}>· {c}</P>)}
-          <Btn title="확인" onPress={() => setUp(null)} />
+      <Screen scroll={false} bg="#F4EFFF">
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18 }}>
+          <Stamp big={roman} small={name.join(' ')} />
+          <H1 style={{ textAlign: 'center' }}>{`${name.join(' ')} 단계로\n올라왔어요`}</H1>
+          {up.reason ? <P muted style={{ textAlign: 'center' }}>{up.reason}</P> : null}
         </View>
+        <Card style={{ gap: 10 }}>
+          <Text style={{ fontFamily: F.body, fontSize: 13, fontWeight: '600', color: C.strong }}>이제부터 달라지는 것</Text>
+          {up.changes.map((c: string) => <Text key={c} style={{ fontFamily: F.body, fontSize: 15, lineHeight: 23, color: C.ink }}>{c}</Text>)}
+        </Card>
+        <Btn title="확인" onPress={() => setUp(null)} />
       </Screen>
     );
+  }
 
   if (!me || !stage) return <Screen><Loading /></Screen>;
   const pct = Math.round((stage.progress.done / stage.progress.need) * 100);
@@ -91,6 +98,11 @@ export default function Me() {
             <Btn title="금연 도전 시작" kind="soft" onPress={() => act('/challenge/start')} />
           </>
         )}
+      </Card>
+      <Card style={{ gap: 4 }}>
+        {[['TERMS', '이용약관'], ['PRIVACY', '개인정보 수집·이용'], ['MEDIA_STORAGE', '사진·영상 저장']].map(([t, l]) => (
+          <Btn key={t} title={`${l} ›`} kind="ghost" onPress={() => router.push(`/terms?type=${t}`)} />
+        ))}
       </Card>
       <Btn title="서버 연결 확인" kind="ghost" onPress={() => router.push('/status')} />
       <Btn title="로그아웃" kind="ghost" onPress={async () => { await setToken(null); router.replace('/login'); }} />

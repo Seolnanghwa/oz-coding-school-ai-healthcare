@@ -17,11 +17,16 @@ async def lifespan(_: FastAPI):
     if settings.seed_on_start:
         from sqlalchemy import select
 
+        from .common import kst, today_kst
         from .db import SessionLocal
-        from .models import User
+        from .models import MediaFile, User
+        # 가상 데이터를 새로 만드는 때: 아직 없을 때 · 만든 날이 오늘(한국 시각)이 아닐 때 · 앨범 사진 자리가 없을 때.
+        # 실제 가입자의 기록은 건드리지 않는다(is_demo 계정만 지우고 다시 만든다)
         with SessionLocal() as db:
-            has_demo = db.scalar(select(User.id).where(User.is_demo.is_(True)).limit(1))
-        if not has_demo:
+            demo = db.scalar(select(User).where(User.email == "demo@example.com", User.is_demo.is_(True)))
+            stale = (demo is None or kst(demo.created_at).date() < today_kst()
+                     or db.scalar(select(MediaFile.id).where(MediaFile.user_id == demo.id).limit(1)) is None)
+        if stale:
             import threading
 
             from .api.admin import run_seed
