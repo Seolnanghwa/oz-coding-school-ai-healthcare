@@ -2,24 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import Svg, { Circle, Line, Path, Polyline } from 'react-native-svg';
 
-import { api } from '../lib/api';
 import { FADE, LEVEL, type NoiseType, type WaveMode } from '../lib/freq/constants';
 import { bandOf, beatAt, scaleCurve, type CurvePoint } from '../lib/freq/curve';
 import { SoundSession } from '../lib/freq/engine';
+import { BANDS, CARRIERS, FLOWS, loadFreqPrefs, saveFreqPrefs, type FreqKind } from '../lib/freqPrefs';
 import { C, F } from '../lib/theme';
 import { Chip } from './ui';
 
-/** 기본 곡선: 20분 동안 감마 40 → 베타 14 → 알파 10 → 세타 6 → 델타 3Hz (UX 캔버스 Med_Freq) */
-const DEFAULT_POINTS = [
-  { time_sec: 0, beat_hz: 40, phase_label: '깨어 있기' }, { time_sec: 180, beat_hz: 14, phase_label: '긴장 풀기' },
-  { time_sec: 360, beat_hz: 10, phase_label: '편안하게' }, { time_sec: 600, beat_hz: 6, phase_label: '생각 가라앉히기' },
-  { time_sec: 900, beat_hz: 3, phase_label: '깊이 쉬기' }, { time_sec: 1200, beat_hz: 3, phase_label: '깊이 쉬기' },
-];
-const BANDS = [
-  { code: 'GAMMA', label: '감마', hz: 40 }, { code: 'BETA', label: '베타', hz: 14 }, { code: 'ALPHA', label: '알파', hz: 10 },
-  { code: 'THETA', label: '세타', hz: 6 }, { code: 'DELTA', label: '델타', hz: 3 },
-];
-const CARRIERS = [160, 180, 200, 240, 320, 432];
 const GUIDE_TEXT: Record<string, string> = {
   GAMMA: '감마파입니다. 또렷하게 깨어 있는 마음에서 시작합니다.',
   BETA: '베타파입니다. 바쁘게 움직이던 생각을 조금씩 내려놓습니다.',
@@ -35,16 +24,18 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).p
  * 바이노럴(왼쪽 기준음 - 뇌파/2, 오른쪽 + 뇌파/2) · 아이소크로닉(기준음 크기를 뇌파 속도로 0~1 출렁임),
  * 곡선을 따라 점 사이를 직선으로 옮겨 가고, 핑크·브라운 소음을 이음매 없이 반복한다.
  */
-export function FreqPlayer({ totalSec, paused, onComplete, onUnavailable }: {
-  totalSec: number; paused: boolean; onComplete: () => void; onUnavailable?: () => void;
+export function FreqPlayer({ totalSec, paused, kind, band: bandCode, preset, onComplete, onUnavailable }: {
+  totalSec: number; paused: boolean; kind: FreqKind; band: string; preset: string; onComplete: () => void; onUnavailable?: () => void;
 }) {
-  const [raw, setRaw] = useState(DEFAULT_POINTS);
-  const [wave, setWave] = useState<WaveMode>('binaural');
-  const [carrier, setCarrier] = useState(160);
-  const [noise, setNoise] = useState<NoiseType>('pink');
-  const [guide, setGuide] = useState<Guide>('FULL');
-  const [vol, setVol] = useState(0.8);
+  // 지난번에 고른 소리 설정을 그대로 불러온다(바꾸면 바로 저장)
+  const [init] = useState(loadFreqPrefs);
+  const [wave, setWave] = useState<WaveMode>(init.wave);
+  const [carrier, setCarrier] = useState(init.carrier);
+  const [noise, setNoise] = useState<NoiseType>(init.noise);
+  const [guide, setGuide] = useState<Guide>(init.guide);
+  const [vol, setVol] = useState(init.vol);
   const [pos, setPos] = useState(0);
+  useEffect(() => { saveFreqPrefs({ wave, carrier, noise, guide, vol }); }, [wave, carrier, noise, guide, vol]);
   // 웹 브라우저의 소리 기능이 있어야 주파수를 만들 수 있다(폰 앱용 소리 엔진은 다음 단계)
   const scope = globalThis as typeof globalThis & { AudioContext?: unknown; webkitAudioContext?: unknown };
   const unavailable = !scope.AudioContext && !scope.webkitAudioContext;
@@ -52,25 +43,14 @@ export function FreqPlayer({ totalSec, paused, onComplete, onUnavailable }: {
   const done = useRef(onComplete);
   useEffect(() => { done.current = onComplete; }, [onComplete]);
 
-  // 저장된 기본 곡선을 불러오고, 서버에 정해 둔 소리 방식·기준음·소음을 처음 값으로 쓴다
-  useEffect(() => {
-    api('/freq-sequences').then(async (r) => {
-      const first = r.items?.[0];
-      if (!first) return;
-      const f = await api(`/freq-sequences/${first.id}`);
-      if (f.points?.length >= 2) setRaw(f.points);
-      if (f.wave_mode) setWave(f.wave_mode === 'ISOCHRONIC' ? 'isochronic' : 'binaural');
-      if (f.carrier_hz) setCarrier(Number(f.carrier_hz));
-      if (f.noise_type) setNoise(String(f.noise_type).toLowerCase() as NoiseType);
-    }).catch(() => {});
-  }, []);
-
-  // 명상 시간에 맞게 곡선을 늘이거나 줄인다(점 수와 순서는 그대로)
-  const points: CurvePoint[] = useMemo(() => {
-    const base = raw.map((p) => ({ timeSec: Number(p.time_sec), beatHz: Number(p.beat_hz) }));
-    return scaleCurve(base, Math.max(60, totalSec));
-  }, [raw, totalSec]);
-  const labels = raw.map((p) => p.phase_label ?? '');
+  // 한 가지 파장: 처음부터 끝까지 같은 뇌파 / 흐름(원본): 정해진 곡선을 시간 그대로
+  const flow = FLOWS.find((f) => f.code === preset) ?? FLOWS[0];
+  const single = BANDS.find((b) => b.code === bandCode) ?? BANDS[2];
+  const points: CurvePoint[] = useMemo(() => (kind === 'single'
+    ? [{ timeSec: 0, beatHz: single.hz }, { timeSec: totalSec, beatHz: single.hz }]
+    : scaleCurve(flow.points.map((p) => ({ timeSec: p.t, beatHz: p.hz })), totalSec)
+  ), [kind, single.hz, flow, totalSec]);
+  const labels = kind === 'single' ? [single.phase, single.phase] : flow.points.map((p) => p.label);
 
   const config = () => ({
     durationSec: totalSec, waveMode: wave, carrierHz: carrier, points,
@@ -136,6 +116,7 @@ export function FreqPlayer({ totalSec, paused, onComplete, onUnavailable }: {
         {guide === 'FULL' ? <Text style={st.guide}>{GUIDE_TEXT[band.band]}</Text> : guide === 'LIGHT' ? <Text style={st.guide}>{band.label}</Text> : null}
       </View>
 
+      <Text style={[st.small, { textAlign: 'center' }]}>{kind === 'single' ? `한 가지 파장 · ${single.label} ${single.hz}Hz` : `${flow.title} · ${flow.desc}`}</Text>
       <CurveGraph points={points} pos={pos} total={totalSec} />
 
       <View style={st.waveBox}>

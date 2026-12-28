@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-nati
 
 import { Btn, Chip, ErrorText, H1, Label, Loading, P, Screen, TopBar } from '../components/ui';
 import { api } from '../lib/api';
+import { BANDS, FLOWS, freqSessionSec, loadFreqPrefs, saveFreqPrefs, SINGLE_MINS, type FreqPrefs } from '../lib/freqPrefs';
 import { MODE_LABEL, STAGE_LABEL } from '../lib/labels';
 import { C, F } from '../lib/theme';
 
@@ -20,6 +21,8 @@ export default function MedSetup() {
   const [voice, setVoice] = useState(true);
   const [asDefault, setAsDefault] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [fp, setFp] = useState<FreqPrefs>(loadFreqPrefs);
+  const setF = (patch: Partial<FreqPrefs>) => setFp((v) => ({ ...v, ...patch }));
 
   useFocusEffect(useCallback(() => {
     Promise.all([api('/me'), api('/breathing-patterns')]).then(([m, p]) => {
@@ -33,11 +36,17 @@ export default function MedSetup() {
     }).catch((e) => setErr(e.message));
   }, []));
 
-  const sec = mode === 'DEEP_BREATH' ? 30 : (min === 'custom' ? Math.max(1, Number(custom) || 0) : min) * 60;
+  const freq = mode === 'FREQUENCY';
+  const sec = mode === 'DEEP_BREATH' ? 30 : freq ? freqSessionSec(fp) : (min === 'custom' ? Math.max(1, Number(custom) || 0) : min) * 60;
   const start = async () => {
     try {
       if (asDefault && mode !== 'DEEP_BREATH') await api('/me/settings', { method: 'PATCH', body: { meditation_mode: mode, default_duration_sec: sec, pattern_code: code, voice_on: voice } });
       else await api('/me/settings', { method: 'PATCH', body: { voice_on: voice } });
+      if (freq) {
+        saveFreqPrefs({ kind: fp.kind, band: fp.band, min: fp.min, custom: fp.custom, preset: fp.preset });
+        router.replace(`/meditate?mode=FREQUENCY&sec=${sec}&kind=${fp.kind}&band=${fp.band}&preset=${fp.preset}`);
+        return;
+      }
       router.replace(`/meditate?mode=${mode}&sec=${sec}&code=${code}`);
     } catch (e: any) { setErr(e.message); }
   };
@@ -49,7 +58,43 @@ export default function MedSetup() {
       <TopBar onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/meditation'))} />
       <H1>{MODE_LABEL[mode] ?? '명상'}</H1>
       {mode === 'FREQUENCY' ? <P style={{ color: C.strong, fontWeight: '600' }}>🎧 주파수 명상은 이어폰을 끼고 들어 주세요. 왼쪽·오른쪽 귀에 서로 다른 소리가 들어가야 효과가 납니다.</P> : null}
-      {mode === 'DEEP_BREATH' ? (
+      {freq ? (
+        <>
+          <Label>방식</Label>
+          <View style={st.chips}>
+            <Chip label="한 가지 파장" on={fp.kind === 'single'} onPress={() => setF({ kind: 'single' })} />
+            <Chip label="흐름 (원본)" on={fp.kind === 'flow'} onPress={() => setF({ kind: 'flow' })} />
+          </View>
+          {fp.kind === 'single' ? (
+            <>
+              <Label>파장</Label>
+              <View style={st.chips}>
+                {BANDS.map((b) => <Chip key={b.code} label={`${b.label} ${b.hz}Hz`} on={fp.band === b.code} onPress={() => setF({ band: b.code })} />)}
+              </View>
+              <Text style={st.small}>{BANDS.find((b) => b.code === fp.band)?.phase} · 처음부터 끝까지 같은 파장으로 들려요</Text>
+              <Label>시간</Label>
+              <View style={st.chips}>
+                {SINGLE_MINS.map((m) => <Chip key={m} label={`${m}분`} on={fp.min === m} onPress={() => setF({ min: m })} />)}
+                <Chip label="직접" on={fp.min === 'custom'} onPress={() => setF({ min: 'custom' })} />
+              </View>
+              {fp.min === 'custom' ? <TextInput style={st.input} placeholder="분 (예: 20)" keyboardType="number-pad" value={fp.custom} onChangeText={(t) => setF({ custom: t })} placeholderTextColor="#A79FBA" /> : null}
+            </>
+          ) : (
+            <>
+              <Label>흐름</Label>
+              <View style={{ gap: 8 }}>
+                {FLOWS.map((f) => (
+                  <Pressable key={f.code} onPress={() => setF({ preset: f.code })} style={[st.flow, fp.preset === f.code && st.cellOn]}>
+                    <Text style={[st.t, fp.preset === f.code && { fontWeight: '700' }]}>{f.title}</Text>
+                    <Text style={st.small}>{f.desc}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={st.small}>흐름은 시간을 줄이지 않고 원본 그대로 재생해요. 중간에 마쳐도 기록돼요.</Text>
+            </>
+          )}
+        </>
+      ) : mode === 'DEEP_BREATH' ? (
         <Text style={st.small}>깊은 심호흡 세 번 · 들숨 3초 · 날숨 7초 · 약 30초</Text>
       ) : (
         <>
@@ -100,7 +145,7 @@ export default function MedSetup() {
       ) : null}
       <ErrorText msg={err} />
       <View style={{ flex: 1, minHeight: 10 }} />
-      <Btn title="시작" disabled={mode !== 'DEEP_BREATH' && min === 'custom' && !Number(custom)} onPress={start} />
+      <Btn title="시작" disabled={freq ? fp.kind === 'single' && fp.min === 'custom' && !Number(fp.custom) : mode !== 'DEEP_BREATH' && min === 'custom' && !Number(custom)} onPress={start} />
     </Screen>
   );
 }
@@ -116,6 +161,7 @@ const st = StyleSheet.create({
   cellOn: { borderWidth: 1.5, borderColor: C.strong, backgroundColor: C.soft },
   cellT: { fontFamily: F.body, fontSize: 15, color: C.ink },
   cellS: { fontFamily: F.body, fontSize: 10.5, color: C.muted, marginTop: 2 },
+  flow: { padding: 14, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, gap: 2 },
   bgm: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48 },
   check: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },

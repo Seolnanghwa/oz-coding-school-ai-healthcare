@@ -8,14 +8,20 @@ import { ScienceCard } from '../components/ScienceCard';
 import { Btn, Chip, H1, Screen } from '../components/ui';
 import { api } from '../lib/api';
 import { useBgm } from '../lib/bgm';
+import { freqSessionSec, loadFreqPrefs, type FreqKind } from '../lib/freqPrefs';
 import { AFTER_MOOD, MODE_LABEL } from '../lib/labels';
 import { C, F } from '../lib/theme';
 
 /** M-04 호흡 · M-05 호흡세기 · M-06 주파수 명상 재생, M-07 명상을 마쳤어요 (UX 캔버스 Med_Breath · Med_Count · Med_Freq · Med_Done) */
 export default function Meditate() {
-  const q = useLocalSearchParams<{ mode?: string; sec?: string; code?: string }>();
+  const q = useLocalSearchParams<{ mode?: string; sec?: string; code?: string; kind?: string; band?: string; preset?: string }>();
   const mode = q.mode ?? 'BREATHING';
-  const total = Number(q.sec ?? 300);
+  // 주파수 명상: 주소에 없으면 지난번에 고른 방식(한 가지 파장 · 흐름)을 쓴다. 흐름은 원본 길이 그대로
+  const [fp] = useState(loadFreqPrefs);
+  const fKind = (q.kind ?? fp.kind) as FreqKind;
+  const fBand = q.band ?? fp.band;
+  const fPreset = q.preset ?? fp.preset;
+  const total = mode === 'FREQUENCY' && fKind === 'flow' ? freqSessionSec({ kind: 'flow', preset: fPreset, min: 0, custom: '' }) : Number(q.sec ?? 300);
   const [pat, setPat] = useState<Pattern>(mode === 'DEEP_BREATH' ? DEEP : T33);
   const [info, setInfo] = useState<any>(null);
   const [sid, setSid] = useState<number | null>(null);
@@ -87,7 +93,7 @@ export default function Meditate() {
           <Pressable accessibilityRole="button" onPress={() => setDone(true)}><Text style={st.link}>마치기</Text></Pressable>
           <Text style={st.small}>주파수 명상  남은 {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</Text>
         </View>
-        <FreqPlayer totalSec={total} paused={paused} onComplete={() => setDone(true)} />
+        <FreqPlayer totalSec={total} paused={paused} kind={fKind} band={fBand} preset={fPreset} onComplete={() => setDone(true)} />
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <Btn title={paused ? '이어 하기' : '잠시 멈춤'} kind="soft" style={{ flex: 1 }} onPress={() => setPaused(!paused)} />
           <Btn title={voice ? '🔈 안내 음성 켬' : '🔇 안내 음성 끔'} kind="ghost" style={{ flex: 1 }} onPress={() => setVoice(!voice)} />
