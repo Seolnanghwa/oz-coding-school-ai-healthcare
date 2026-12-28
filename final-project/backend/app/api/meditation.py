@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from ..common import STAGE_ORDER, now_utc, ok
+from ..common import STAGE_ORDER, bgm_url, now_utc, ok
 from ..db import get_db
 from ..models import BgmTrack, BreathingPattern, FreqSequence, MeditationSession, SmokingEvent, User, UserSettings
 from ..security import current_user
@@ -71,7 +71,7 @@ def med_home(u: User = Depends(current_user), db: Session = Depends(get_db)):
         "default": {"mode": st.meditation_mode if st else "BREATHING", "duration_sec": st.default_duration_sec if st else 300,
                     "pattern_code": pat.code if pat else "T33", "inhale_sec": round((pat.inhale_ms + pat.hold_top_ms) / 1000) if pat else 3,
                     "exhale_sec": round((pat.exhale_ms + pat.hold_bottom_ms) / 1000) if pat else 3,
-                    "bgm_title": bgm.title if bgm else None, "voice_on": st.voice_on if st else True},
+                    "bgm_title": bgm.title if bgm else None, "bgm_url": bgm_url(bgm.title) if bgm and bgm.user_id is None else None, "voice_on": st.voice_on if st else True, "bgm_breath_sync": st.bgm_breath_sync if st else True},
         "week": {"count": len(week), "min": round(sum((m.actual_sec or 0) for m in week) / 60)},
         "modes": ["DEEP_BREATH", "BREATHING", "COUNTING", "FREQUENCY"],
         "recent": [{"session_id": s.id, "mode": s.mode, "sec": s.actual_sec, "at": s.started_at.isoformat(), "after_mood": s.after_mood} for s in recent],
@@ -133,7 +133,9 @@ def list_sessions(limit: int = 30, u: User = Depends(current_user), db: Session 
 @router.get("/bgm-tracks", summary="배경음악 목록 (FR-307)")
 def bgm(u: User = Depends(current_user), db: Session = Depends(get_db)):
     q = select(BgmTrack).where((BgmTrack.user_id.is_(None)) | (BgmTrack.user_id == u.id))
-    return ok({"items": [{"id": b.id, "genre": b.genre, "title": b.title, "mine": b.user_id is not None} for b in db.scalars(q)]})
+    q = q.order_by(BgmTrack.id)
+    return ok({"items": [{"id": b.id, "genre": b.genre, "title": b.title, "mine": b.user_id is not None,
+                          "url": bgm_url(b.title) if b.user_id is None else None} for b in db.scalars(q)]})
 
 
 @router.get("/freq-sequences", summary="주파수 곡선 목록 (FR-F01)")

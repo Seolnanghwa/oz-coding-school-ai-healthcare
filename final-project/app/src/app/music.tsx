@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Btn, Chip, ErrorText, H1, Label, Loading, Screen, TopBar } from '../components/ui';
 import { api } from '../lib/api';
+import { useBgm } from '../lib/bgm';
 import { C, F } from '../lib/theme';
 
 const GENRES = [
@@ -11,7 +12,7 @@ const GENRES = [
   { code: 'NATURE', label: '자연 소리' }, { code: 'AMBIENT', label: '앰비언트' }, { code: 'MODERN', label: '현대 음악' },
 ];
 
-/** M-03 배경음악 (UX 캔버스 Med_Music). 음원 파일은 올라오는 대로 붙인다 */
+/** M-03 배경음악 (UX 캔버스 Med_Music). 장르마다 3곡, ▶로 미리 듣기 */
 export default function Music() {
   const [tracks, setTracks] = useState<any[]>([]);
   const [me, setMe] = useState<any>(null);
@@ -20,6 +21,9 @@ export default function Music() {
   const [sync, setSync] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [preview, setPreview] = useState<number | null>(null);
+  const previewUrl = tracks.find((t) => t.id === preview)?.url ?? null;
+  useBgm(previewUrl, preview !== null, 0.6);
 
   useFocusEffect(useCallback(() => {
     Promise.all([api('/bgm-tracks'), api('/me')]).then(([t, m]) => {
@@ -45,15 +49,19 @@ export default function Music() {
     <Screen>
       <TopBar onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/meditation'))} />
       <H1>배경음악</H1>
-      <View style={st.chips}>{GENRES.map((g) => <Chip key={g.code} label={g.label} on={genre === g.code} onPress={() => { setGenre(g.code); setPick(tracks.find((t) => t.genre === g.code)?.id ?? null); }} />)}</View>
+      <View style={st.chips}>{GENRES.map((g) => <Chip key={g.code} label={g.label} on={genre === g.code} onPress={() => { setPreview(null); setGenre(g.code); setPick(tracks.find((t) => t.genre === g.code)?.id ?? null); }} />)}</View>
       {genre !== 'NONE' ? (
         <View>
           {list.map((t) => (
             <Pressable key={t.id} onPress={() => setPick(t.id)} style={st.row}>
-              <Pressable accessibilityLabel={`${t.title} 미리 듣기`} onPress={() => setNote('미리 듣기 음원은 곧 올라와요')} style={st.play}><Text style={{ color: C.strong }}>▶</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={preview === t.id ? `${t.title} 멈추기` : `${t.title} 미리 듣기`}
+                onPress={() => { if (!t.url) { setNote('이 곡은 음원이 아직 없어요'); return; } setNote(null); setPreview(preview === t.id ? null : t.id); setPick(t.id); }}
+                style={[st.play, preview === t.id && { backgroundColor: C.strong }]}>
+                <Text style={{ color: preview === t.id ? '#FFFFFF' : C.strong }}>{preview === t.id ? '■' : '▶'}</Text>
+              </Pressable>
               <View style={{ flex: 1 }}>
                 <Text style={[st.t, pick === t.id && { fontWeight: '700' }]}>{t.title}</Text>
-                <Text style={st.small}>{GENRES.find((g) => g.code === t.genre)?.label} · 반복 재생</Text>
+                <Text style={st.small}>{GENRES.find((g) => g.code === t.genre)?.label} · {t.url ? '반복 재생' : '음원 준비 중'}</Text>
               </View>
               {pick === t.id ? <Text style={{ color: C.strong, fontSize: 18 }}>✓</Text> : null}
             </Pressable>

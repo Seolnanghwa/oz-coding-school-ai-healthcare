@@ -6,6 +6,7 @@ import { DEEP, MED_CUE_FIRST, MED_CUES, Orb, T33, type Pattern } from '../compon
 import { ScienceCard } from '../components/ScienceCard';
 import { Btn, Chip, H1, P, Screen } from '../components/ui';
 import { api } from '../lib/api';
+import { useBgm } from '../lib/bgm';
 import { AFTER_MOOD, MODE_LABEL } from '../lib/labels';
 import { C, F } from '../lib/theme';
 
@@ -25,6 +26,10 @@ export default function Meditate() {
   const [mood, setMood] = useState<string | null>(null);
   const used = useRef(0);
   const [seed] = useState(() => Math.floor(Date.now() / 1000));
+  const [phase, setPhase] = useState<'in' | 'out'>('in');
+  // 배경음악: 명상하는 동안 반복 재생, '호흡 템포에 맞춰 재생'이면 들숨에 조금 커지고 날숨에 잦아든다
+  const sync = info?.bgm_breath_sync ?? true;
+  useBgm(mode === 'FREQUENCY' ? null : info?.bgm_url, !!info?.bgm_url && !paused && !done, sync ? (phase === 'in' ? 0.42 : 0.26) : 0.34);
 
   useEffect(() => {
     api('/breathing-patterns').then((r) => {
@@ -85,7 +90,7 @@ export default function Meditate() {
         {paused ? (
           <View style={st.paused}><Text style={st.pausedT}>잠시 멈춤</Text></View>
         ) : (
-          <Orb pattern={pat} onBreath={setBreaths} size={150} startAt={breaths}
+          <Orb pattern={pat} onBreath={setBreaths} onPhase={setPhase} size={150} startAt={breaths}
             cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다"
             cues={mode === 'DEEP_BREATH' ? undefined : MED_CUES} cueFirst={mode === 'DEEP_BREATH' ? undefined : MED_CUE_FIRST}
             cueSize={mode === 'DEEP_BREATH' ? 19 : 26} count={mode === 'COUNTING'} />

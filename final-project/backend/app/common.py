@@ -63,3 +63,17 @@ MOOD_LABEL = {
     "GOOD_MOOD": "기분 좋아서", "OTHER": "기타", "RELAXED": "편안함", "AWKWARD": "어색함", "TIRED": "피곤함", "EXCITED": "들뜸",
 }
 RATIO_LABEL = {"ONE_THIRD": "1/3", "TWO_THIRDS": "2/3", "FULL": "다 피움"}
+
+
+# 기본 배경음악: (장르, 제목, 길이 초). 음원은 웹 앱의 /bgm/<파일>.mp3 (반복 재생용으로 끝과 처음이 이어지게 만듦)
+BGM = [("CLASSIC", "고요한 현악", 150), ("CLASSIC", "현악 아다지오", 150), ("CLASSIC", "새벽 현악과 하프", 150),
+       ("PIANO", "잔잔한 피아노", 150), ("PIANO", "빗방울 피아노", 150), ("PIANO", "저녁 피아노", 150),
+       ("NATURE", "숲속 바람", 150), ("NATURE", "빗소리", 150), ("NATURE", "잔잔한 파도", 150),
+       ("AMBIENT", "깊은 숨", 180), ("AMBIENT", "싱잉볼과 숨결", 180), ("AMBIENT", "별빛 드론", 150),
+       ("MODERN", "느린 신스", 150), ("MODERN", "물결 아르페지오", 150), ("MODERN", "로파이 저녁", 150)]
+_BGM_FILE = {t: f"{g.lower()}_{i % 3 + 1}" for i, (g, t, _) in enumerate(BGM)}
+
+
+def bgm_url(title: str | None) -> str | None:
+    """기본 곡이면 음원 주소(웹 앱 기준 경로), 사용자가 올린 곡 등 파일이 없으면 None"""
+    return f"/bgm/{_BGM_FILE[title]}.mp3" if title in _BGM_FILE else None

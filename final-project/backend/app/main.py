@@ -14,6 +14,13 @@ from .db import Base, engine
 async def lifespan(_: FastAPI):
     # 표 30개를 만든다(없을 때만). 가상 데이터는 SEED_ON_START=1 이면 자동으로 넣는다
     Base.metadata.create_all(bind=engine)
+    try:  # 기본 배경음악 목록을 코드와 맞춘다(번호는 그대로, 제목만 고치고 모자란 곡을 더함)
+        from .db import SessionLocal as _S
+        from .seed import sync_bgm
+        with _S() as _db:
+            sync_bgm(_db)
+    except Exception as e:  # 목록 맞추기에 실패해도 서버는 뜬다
+        print("배경음악 목록 맞추기 실패:", e)
     if settings.seed_on_start:
         from sqlalchemy import select
 

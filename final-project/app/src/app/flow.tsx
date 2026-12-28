@@ -7,6 +7,7 @@ import { ScienceCard } from '../components/ScienceCard';
 import { Stamp } from '../components/Stamp';
 import { Btn, Card, Chip, ErrorText, H1, P, Screen } from '../components/ui';
 import { api } from '../lib/api';
+import { useBgm } from '../lib/bgm';
 import { AFTER_MOOD, MODE_LABEL } from '../lib/labels';
 import { getFlag, setFlag } from '../lib/flags';
 import { scanPhoto, takePhoto } from '../lib/photo';
@@ -59,7 +60,8 @@ export default function Flow() {
   const [sid, setSid] = useState<number | null>(null);
   const [left, setLeft] = useState(MED_SEC);
   // 내 기본 명상(명상 탭에서 정한 종류 · 시간 · 호흡 길이)을 흐름 안 명상에도 그대로 쓴다
-  const [med, setMed] = useState<{ mode: string; sec: number; code: string; pat: Pattern }>({ mode: 'BREATHING', sec: MED_SEC, code: 'T33', pat: T33 });
+  const [med, setMed] = useState<{ mode: string; sec: number; code: string; pat: Pattern; bgm?: string | null; sync?: boolean }>({ mode: 'BREATHING', sec: MED_SEC, code: 'T33', pat: T33 });
+  const [medPhase, setMedPhase] = useState<'in' | 'out'>('in');
   const [breaths, setBreaths] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [ratio, setRatio] = useState<string | null>(null);
@@ -84,7 +86,7 @@ export default function Flow() {
       const d = h.default;
       const code = d.mode === 'DEEP_BREATH' ? 'DEEP' : d.pattern_code;
       const pat = p.items.find((x: any) => x.code === code) ?? T33;
-      setMed({ mode: d.mode, sec: d.duration_sec || MED_SEC, code: d.pattern_code, pat });
+      setMed({ mode: d.mode, sec: d.duration_sec || MED_SEC, code: d.pattern_code, pat, bgm: d.bgm_url, sync: d.bgm_breath_sync ?? true });
     }).catch(() => {});
   }, []);
 
@@ -98,6 +100,8 @@ export default function Flow() {
     return () => clearInterval(t);
   }, [step]);
   useEffect(() => { if (step === 'MED' && left === 0) endMed(); }, [left, step]);
+  // 흐름 안 명상에도 내 배경음악을 반복 재생한다
+  useBgm(med.mode === 'FREQUENCY' ? null : med.bgm, step === 'MED', med.sync ? (medPhase === 'in' ? 0.42 : 0.26) : 0.34);
   // F-10: 3초 뒤 다음 안내(F-11)로
   useEffect(() => {
     if (step !== 'SMOKE_OK') return;
@@ -286,7 +290,7 @@ export default function Flow() {
       body = (
         <>
           <Text style={st.label}>{MODE_LABEL[med.mode] ?? '호흡 명상'} · {med.pat.label ? `${med.pat.label} · ` : ''}남은 {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</Text>
-          <View style={{ flex: 1, justifyContent: 'center' }}><Orb pattern={med.pat} onBreath={setBreaths} size={140} cues={MED_CUES} cueFirst={MED_CUE_FIRST} cueSize={26} count={med.mode === 'COUNTING'} /></View>
+          <View style={{ flex: 1, justifyContent: 'center' }}><Orb pattern={med.pat} onBreath={setBreaths} onPhase={setMedPhase} size={140} cues={MED_CUES} cueFirst={MED_CUE_FIRST} cueSize={26} count={med.mode === 'COUNTING'} /></View>
           {med.mode === 'COUNTING' ? <Text style={[st.close, { textAlign: 'center' }]}>내쉴 때마다 하나씩</Text> : null}
           <Btn title="마치기" kind="soft" onPress={endMed} />
         </>

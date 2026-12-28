@@ -12,8 +12,9 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
 
-from .common import KST, STEPS, STREAK_DAYS, today_kst
+from .common import BGM, KST, STEPS, STREAK_DAYS, today_kst
 from .config import settings
 from .db import Base, SessionLocal, engine
 from .models import (MediaFile, BgmTrack, BreathingPattern, CigaretteProduct, Companion, Consent, FreqSequence, FreqSequencePoint,
@@ -43,8 +44,6 @@ PRODUCTS = [
     ("8801116000059", "말보로", "레드", "CIGARETTE", 4500), ("8801116000066", "던힐", "6mg", "CIGARETTE", 4500),
     ("8801116000073", "핏", "체인지", "HEATED", 4500), ("8801116000080", "테리아", "앰버", "HEATED", 4800),
 ]
-BGM = [("CLASSIC", "고요한 현악"), ("PIANO", "잔잔한 피아노"), ("NATURE", "숲속 바람"), ("NATURE", "빗소리"),
-       ("AMBIENT", "깊은 숨"), ("MODERN", "느린 신스")]
 FREQ_POINTS = [(0, 40, "깨어 있기"), (180, 14, "긴장 풀기"), (360, 10, "편안하게"), (600, 6, "생각 가라앉히기"), (900, 3, "깊이 쉬기"), (1200, 3, None)]
 
 PLACES = ["회사 앞", "흡연구역", "집 베란다", "편의점 앞", "주차장", "카페 테라스", "건물 뒤편"]
@@ -53,6 +52,19 @@ COMP_POOL = [("김과장", "COWORKER"), ("박대리", "COWORKER"), ("동기 지�
              ("고향 친구", "FRIEND"), ("형", "FAMILY"), ("룸메이트", "FRIEND")]
 MOODS = ["STUFFY", "BORED", "ANXIOUS", "STRESS", "HABIT", "GOOD_MOOD"]
 SLOTS = [(7, 50, 2), (10, 20, 3), (12, 50, 4), (15, 10, 4), (18, 40, 3), (21, 30, 3), (23, 10, 1)]  # 시, 분, 가중치
+
+
+def sync_bgm(db: Session) -> None:
+    """기본 배경음악 목록을 BGM과 맞춘다. 이미 있는 줄은 번호를 그대로 두고 제목만 고쳐(사용자 설정이 깨지지 않게) 모자라면 더한다."""
+    for g in dict.fromkeys(gg for gg, _, _ in BGM):
+        want = [(t, sec) for gg, t, sec in BGM if gg == g]
+        have = list(db.scalars(select(BgmTrack).where(BgmTrack.user_id.is_(None), BgmTrack.genre == g).order_by(BgmTrack.id)))
+        for i, (t, sec) in enumerate(want):
+            if i < len(have):
+                have[i].title, have[i].loop_sec = t, sec
+            else:
+                db.add(BgmTrack(genre=g, title=t, loop_sec=sec))
+    db.commit()
 
 
 def kst_dt(d: date, h: int, m: int) -> datetime:
@@ -70,9 +82,7 @@ def reference(db):
     if not db.scalar(select(Store.id).limit(1)):
         for nm, lat, lng in [("편의점 황남점", 35.8355, 129.2133), ("편의점 성건점", 35.8481, 129.2047), ("편의점 동천점", 35.8573, 129.2251)]:
             db.add(Store(name=nm, address="경상북도 경주시", lat=Decimal(str(lat)), lng=Decimal(str(lng))))
-    if not db.scalar(select(BgmTrack.id).limit(1)):
-        for g, t in BGM:
-            db.add(BgmTrack(genre=g, title=t, loop_sec=180))
+    sync_bgm(db)
     if not db.scalar(select(FreqSequence.id).limit(1)):
         fs = FreqSequence(title="기본 20분 · 감마에서 델타로", duration_sec=1200, wave_mode="BINAURAL", carrier_hz=160)
         fs.points = [FreqSequencePoint(time_sec=t, beat_hz=Decimal(str(b)), phase_label=lbl) for t, b, lbl in FREQ_POINTS]
