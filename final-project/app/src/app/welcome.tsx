@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Brand, Logo } from '../components/Brand';
 import { DEEP, Orb } from '../components/Orb';
+import { ThreeTimes } from '../components/ThreeTimes';
 import { Btn } from '../components/ui';
 import { C, F } from '../lib/theme';
 
@@ -27,7 +28,7 @@ function Start() {
           <Brand mark />
           <Pressable accessibilityRole="link" hitSlop={10} onPress={() => router.push('/login')}><Text style={st.link}>로그인</Text></Pressable>
         </View>
-        <Text style={st.h1}>{'깊은 심호흡\n세 번 하겠습니다.'}</Text>
+        <ThreeTimes style={st.h1} size={34} />
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 }}>
           <Orb pattern={DEEP} size={150} cueIn="들이쉬세요" cueOut="내쉬세요" />
           <Text style={st.small}>심호흡 3번 · 들숨 3초 · 날숨 7초</Text>
@@ -104,7 +105,7 @@ function WebMain({ wide }: { wide: boolean }) {
         <View style={[st.wrap, { flexDirection: 'row', alignItems: 'center', gap: 40 }]}>
           <View style={{ flex: 1, gap: 16 }}>
             <Text style={st.eyebrow}>담배가 생각나는 그 순간</Text>
-            <Text style={st.heroT}>{'깊은 심호흡\n세 번 하겠습니다.'}</Text>
+            <ThreeTimes style={st.heroT} size={52} />
             <Text style={st.lead}>꺼내고, 찍고, 숨 고르고. 끊으라고 다그치지 않고 알아차림부터 시작합니다.</Text>
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
               <Btn title="지금 숨 고르기" onPress={go} style={{ paddingHorizontal: 22 }} />

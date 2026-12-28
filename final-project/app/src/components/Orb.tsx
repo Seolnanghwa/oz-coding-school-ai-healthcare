@@ -9,10 +9,12 @@ export type Pattern = { inhale_ms: number; hold_top_ms: number; exhale_ms: numbe
 export const DEEP: Pattern = { inhale_ms: 2500, hold_top_ms: 1000, exhale_ms: 5000, hold_bottom_ms: 1500 };
 export const T33: Pattern = { inhale_ms: 2500, hold_top_ms: 500, exhale_ms: 2500, hold_bottom_ms: 500 };
 
-/** 호흡 명상 · 호흡세기 명상의 들숨·날숨 말 (UX 캔버스 Med_Breath · Med_Count 순서): 세 숨마다 되풀이 */
-export const MED_CUES: [string, string][] = [['들이마시고', '내어쉽니다'], ['들이쉽니다', '내쉽니다'], ['들이쉽니다', '내쉬고']];
+/** 호흡 명상 · 호흡세기 명상의 첫 숨 말: 시작할 때 한 번만 */
+export const MED_CUE_FIRST: [string, string] = ['들이마시고', '내어쉽니다'];
+/** 둘째 숨부터 네 숨마다 되풀이하는 들숨·날숨 말 */
+export const MED_CUES: [string, string][] = [['들이쉽니다', '내쉽니다'], ['들이쉬고', '내쉽니다'], ['들이쉬고', '내쉬고'], ['들이쉽니다', '내쉬고']];
 
-/** 호흡세기 숫자: 1~10, 다음 1~9 뒤 20, 1~9 뒤 30 … (10의 배수만 그대로, 나머지는 끝자리) */
+/** 호흡세기 숫자: 1~10, 다음 1~9 뒤 20, 1~9 뒤 30 … (10의 배수만 그대로, 나머지는 끝자리). 숫자는 내쉴 때 올라간다 */
 export const countLabel = (n: number) => String(n % 10 === 0 ? n : n % 10);
 
 const GLOW = '<svg viewBox="0 0 340 300"><defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="rgb(165,140,245)" stop-opacity=".35"/><stop offset=".68" stop-color="rgb(165,140,245)" stop-opacity="0"/></radialGradient></defs><circle cx="170" cy="150" r="130" fill="url(#g)"/></svg>';
@@ -20,7 +22,7 @@ const SPHERE = '<svg viewBox="0 0 150 150"><defs><radialGradient id="s" cx="42%"
 
 /** UX 캔버스의 '고리 달린 숨 원' (뒤 고리 · 빛나는 구 · 돌아가는 반짝이 · 앞 고리). size = 구의 지름 */
 export function Planet({ size = 150, scale }: { size?: number; scale: Animated.Value }) {
-  const spin = useRef(new Animated.Value(0)).current;
+  const spin = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
     const a = Animated.loop(Animated.timing(spin, { toValue: 1, duration: 40000, easing: Easing.linear, useNativeDriver: true }));
     a.start();
@@ -49,11 +51,11 @@ export function Planet({ size = 150, scale }: { size?: number; scale: Animated.V
  * 호흡 원: 들숨에 커지고, 멈춤에는 크기 그대로, 날숨에 작아진다. breaths 번 하면 onDone.
  * cues가 있으면 숨마다 차례로 바꿔 보여 준다(세 숨마다 되풀이).
  */
-export function Orb({ pattern, breaths, onBreath, onDone, size = 160, cueIn = '들이쉬세요', cueOut = '내쉬세요', cues, center, cueSize = 24, startAt = 0 }: {
+export function Orb({ pattern, breaths, onBreath, onDone, size = 160, cueIn = '들이쉬세요', cueOut = '내쉬세요', cues, cueFirst, center, count: counting, cueSize = 24, startAt = 0 }: {
   pattern: Pattern; breaths?: number; onBreath?: (n: number) => void; onDone?: () => void; size?: number;
-  cueIn?: string; cueOut?: string; cues?: [string, string][]; center?: string; cueSize?: number; startAt?: number;
+  cueIn?: string; cueOut?: string; cues?: [string, string][]; cueFirst?: [string, string]; center?: string; count?: boolean; cueSize?: number; startAt?: number;
 }) {
-  const scale = useRef(new Animated.Value(0.6)).current;
+  const scale = useState(() => new Animated.Value(0.6))[0];
   const [phase, setPhase] = useState<'in' | 'out'>('in');
   const [n, setN] = useState(startAt);
   const count = useRef(startAt); // 잠시 멈췄다 이어 할 때 센 숨을 이어 간다
@@ -90,13 +92,15 @@ export function Orb({ pattern, breaths, onBreath, onDone, size = 160, cueIn = '�
     };
   }, [pattern]);
 
-  const pair = cues?.length ? cues[n % cues.length] : [cueIn, cueOut];
+  const pair = cueFirst && n === 0 ? cueFirst : cues?.length ? cues[(n - (cueFirst ? 1 : 0)) % cues.length] : [cueIn, cueOut];
+  // 호흡세기: 내쉬기 시작할 때 다음 숫자로 올라가고, 들이쉬는 동안은 앞 숫자를 그대로 둔다
+  const label = counting ? (phase === 'out' ? countLabel(n + 1) : n > 0 ? countLabel(n) : '') : center;
   const k = size / 150;
   return (
     <View style={{ alignItems: 'center', gap: 14 }}>
       <View style={{ width: 340 * k, height: 300 * k, alignItems: 'center', justifyContent: 'center' }}>
         <Planet size={size} scale={scale} />
-        {center ? <Text style={[st.center, { fontSize: 64 * k }]}>{center}</Text> : null}
+        {label ? <Text style={[st.center, { fontSize: 64 * k }]}>{label}</Text> : null}
       </View>
       {pair[0] || pair[1] ? <Text style={[st.cue, { fontSize: cueSize, lineHeight: cueSize * 1.35 }]}>{phase === 'in' ? pair[0] : pair[1]}</Text> : null}
     </View>

@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Brand } from '../components/Brand';
 import { DEEP, Orb } from '../components/Orb';
+import { ThreeTimes } from '../components/ThreeTimes';
 import { C, F } from '../lib/theme';
 
 /**
@@ -21,7 +22,7 @@ export default function Start() {
           <Brand mark />
           <Text style={st.small}>{Math.min(n + 1, 3)} / 3</Text>
         </View>
-        <Text style={st.h1}>{'깊은 심호흡\n세 번 하겠습니다.'}</Text>
+        <ThreeTimes style={st.h1} size={34} />
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 }}>
           <Orb pattern={DEEP} size={150} breaths={3} onBreath={setN} onDone={home} cueIn="들이쉬세요" cueOut="내쉬세요" />
           <Text style={st.small}>심호흡 3번 · 들숨 3초 · 날숨 7초</Text>

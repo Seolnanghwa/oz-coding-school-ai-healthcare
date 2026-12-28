@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..common import MOOD_LABEL, RATIO_LABEL, STAGE_LABEL, aware, kst, now_utc, ok, today_kst
 from ..db import get_db
-from ..models import (BreathingPattern, CigaretteProduct, Companion, MeditationSession, SmokingEvent, User, UserSettings, UserStamp,
+from ..models import (BreathingPattern, CigaretteProduct, Companion, MediaFile, MeditationSession, SmokingEvent, User, UserSettings, UserStamp,
                       UserStreak)
 from ..security import current_user
 
@@ -208,4 +208,7 @@ def detail(eid: int, u: User = Depends(current_user), db: Session = Depends(get_
         "finish_type": ev.finish_type, "smoked_ratio": ev.smoked_ratio,
         "photos": [k for k, v in (("담뱃갑 사진", ev.pack_photo_id), ("한 개비 사진", ev.before_photo_id), ("꽁초 사진", ev.after_photo_id)) if v],
         "timeline": timeline,
+        # 시연 계정의 가상 데이터 사진(파일 없이 자리만 있는 것): 앱이 그림으로 채운다
+        "is_demo": any(m and m.storage_key.startswith("placeholder/") for m in
+                       (db.get(MediaFile, i) for i in (ev.pack_photo_id, ev.before_photo_id, ev.after_photo_id) if i)),
     })

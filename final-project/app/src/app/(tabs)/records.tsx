@@ -1,10 +1,11 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DEEP, Orb } from '../../components/Orb';
 import { Card, Chip, ErrorText, H1, Loading, Screen } from '../../components/ui';
 import { api } from '../../lib/api';
+import { demoPhoto } from '../../lib/demoPhotos';
 import { PERIODS } from '../../lib/labels';
 import { C, F } from '../../lib/theme';
 
@@ -123,6 +124,7 @@ export default function Records() {
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {d.items.map((m: any) => (
                   <View key={m.media_id} style={st.tile} accessible accessibilityLabel={`${m.label} 사진 ${m.time}`}>
+                    {m.url || m.placeholder ? <Image source={m.url ? { uri: m.url } : demoPhoto(m.kind, m.media_id)!} style={st.tileImg} /> : null}
                     <Text style={st.tileTime}>{m.time}</Text>
                     <Text style={st.pill}>{m.label}</Text>
                   </View>
@@ -179,7 +181,8 @@ const st = StyleSheet.create({
   ctaT: { fontFamily: F.body, fontSize: 15, fontWeight: '600', color: '#fff' },
   link: { fontFamily: F.body, fontSize: 14, fontWeight: '600', color: C.strong },
   day: { fontFamily: F.body, fontSize: 13, fontWeight: '600', color: C.strong, marginTop: 6 },
-  tile: { width: '32%', height: 104, borderRadius: 12, backgroundColor: '#E2D8F8', padding: 6, justifyContent: 'space-between' },
-  tileTime: { alignSelf: 'flex-end', fontFamily: F.body, fontSize: 11, color: '#8D80AA' },
+  tile: { width: '32%', height: 104, borderRadius: 12, backgroundColor: '#E2D8F8', padding: 6, justifyContent: 'space-between', overflow: 'hidden' },
+  tileImg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
+  tileTime: { alignSelf: 'flex-end', fontFamily: F.body, fontSize: 11, color: '#FFFFFF', textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 3 },
   pill: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.85)', fontFamily: F.body, fontSize: 11, color: C.ink, overflow: 'hidden' },
 });

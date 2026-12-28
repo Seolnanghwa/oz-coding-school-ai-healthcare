@@ -2,7 +2,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { countLabel, DEEP, MED_CUES, Orb, T33, type Pattern } from '../components/Orb';
+import { DEEP, MED_CUE_FIRST, MED_CUES, Orb, T33, type Pattern } from '../components/Orb';
+import { ScienceCard } from '../components/ScienceCard';
 import { Stamp } from '../components/Stamp';
 import { Btn, Card, Chip, ErrorText, H1, P, Screen } from '../components/ui';
 import { api } from '../lib/api';
@@ -285,7 +286,7 @@ export default function Flow() {
       body = (
         <>
           <Text style={st.label}>{MODE_LABEL[med.mode] ?? '호흡 명상'} · {med.pat.label ? `${med.pat.label} · ` : ''}남은 {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</Text>
-          <View style={{ flex: 1, justifyContent: 'center' }}><Orb pattern={med.pat} onBreath={setBreaths} size={140} cues={MED_CUES} cueSize={26} center={med.mode === 'COUNTING' ? countLabel(breaths + 1) : undefined} /></View>
+          <View style={{ flex: 1, justifyContent: 'center' }}><Orb pattern={med.pat} onBreath={setBreaths} size={140} cues={MED_CUES} cueFirst={MED_CUE_FIRST} cueSize={26} count={med.mode === 'COUNTING'} /></View>
           {med.mode === 'COUNTING' ? <Text style={[st.close, { textAlign: 'center' }]}>내쉴 때마다 하나씩</Text> : null}
           <Btn title="마치기" kind="soft" onPress={endMed} />
         </>
@@ -301,6 +302,7 @@ export default function Flow() {
             <Stat v={`${breaths}`} k="숨" />
             {med.mode === 'COUNTING' ? <Stat v={`${Math.floor(breaths / 10)}바퀴`} k="열씩 세기" /> : null}
           </View>
+          <ScienceCard seed={Math.floor(medStart.current / 1000)} />
           <Text style={st.label}>지금 마음은 어떤가요?</Text>
           <View style={st.chips}>{AFTER_MOOD.map((m) => <Chip key={m.code} label={m.label} on={mood === m.code} onPress={() => setMood(m.code)} />)}</View>
           <View style={{ flex: 1 }} />

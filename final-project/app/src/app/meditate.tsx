@@ -2,7 +2,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { countLabel, DEEP, MED_CUES, Orb, T33, type Pattern } from '../components/Orb';
+import { DEEP, MED_CUE_FIRST, MED_CUES, Orb, T33, type Pattern } from '../components/Orb';
+import { ScienceCard } from '../components/ScienceCard';
 import { Btn, Chip, H1, P, Screen } from '../components/ui';
 import { api } from '../lib/api';
 import { AFTER_MOOD, MODE_LABEL } from '../lib/labels';
@@ -23,6 +24,7 @@ export default function Meditate() {
   const [done, setDone] = useState(false);
   const [mood, setMood] = useState<string | null>(null);
   const used = useRef(0);
+  const [seed] = useState(() => Math.floor(Date.now() / 1000));
 
   useEffect(() => {
     api('/breathing-patterns').then((r) => {
@@ -58,6 +60,7 @@ export default function Meditate() {
           <View style={st.stat}><Text style={st.statV}>{breaths}</Text><Text style={st.small}>숨</Text></View>
           {mode === 'COUNTING' ? <View style={st.stat}><Text style={st.statV}>{Math.floor(breaths / 10)}바퀴</Text><Text style={st.small}>열씩 세기</Text></View> : null}
         </View>
+        <ScienceCard seed={seed} />
         <Text style={st.tag}>지금 마음은 어떤가요?</Text>
         <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
           {AFTER_MOOD.map((m) => <Chip key={m.code} label={m.label} on={mood === m.code} onPress={() => setMood(m.code)} />)}
@@ -84,8 +87,8 @@ export default function Meditate() {
         ) : (
           <Orb pattern={pat} onBreath={setBreaths} size={150} startAt={breaths}
             cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다"
-            cues={mode === 'DEEP_BREATH' ? undefined : MED_CUES} cueSize={mode === 'DEEP_BREATH' ? 19 : 26}
-            center={mode === 'COUNTING' ? countLabel(breaths + 1) : undefined} />
+            cues={mode === 'DEEP_BREATH' ? undefined : MED_CUES} cueFirst={mode === 'DEEP_BREATH' ? undefined : MED_CUE_FIRST}
+            cueSize={mode === 'DEEP_BREATH' ? 19 : 26} count={mode === 'COUNTING'} />
         )}
       </View>
       <Text style={[st.small, { textAlign: 'center' }]}>
