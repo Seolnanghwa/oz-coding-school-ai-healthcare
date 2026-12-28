@@ -4,7 +4,7 @@ import { SvgXml } from 'react-native-svg';
 
 import { C, F } from '../lib/theme';
 import { BACK, FRONT, SPARK } from './planetSvg';
-import { sayCount, sayText, stopVoice } from '../lib/voice';
+import { sayCount, sayText, sayTextAfter, stopVoice } from '../lib/voice';
 
 export type Pattern = { inhale_ms: number; hold_top_ms: number; exhale_ms: number; hold_bottom_ms: number; label?: string };
 export const DEEP: Pattern = { inhale_ms: 2500, hold_top_ms: 1000, exhale_ms: 5000, hold_bottom_ms: 1500 };
@@ -103,9 +103,12 @@ export function Orb({ pattern, breaths, onBreath, onDone, size = 160, cueIn = '�
     if (!voice) return;
     // 숨 하나가 끝나 숫자만 바뀌는 순간(마지막 숨 뒤 등)에는 같은 말을 다시 읽지 않는다
     if (spokenPhase.current === phase) return;
+    // 구슬이 처음 나타날 때는 앞 화면의 말을 끊고 바로 읽는다.
+    // 그다음부터는 앞 안내가 아직 나오고 있으면 끊지 않고 끝난 뒤 이어서 읽는다
+    const first = spokenPhase.current === null;
     spokenPhase.current = phase;
-    if (counting && phase === 'out') sayCount(n + 1);
-    else { const t = phase === 'in' ? pair[0] : pair[1]; if (t) sayText(t); }
+    if (counting && phase === 'out') sayCount(n + 1, true);
+    else { const t = phase === 'in' ? pair[0] : pair[1]; if (t) (first ? sayText : sayTextAfter)(t); }
   }, [phase, n, voice]);
   useEffect(() => () => stopVoice(), []);
   const k = size / 150;

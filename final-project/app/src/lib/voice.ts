@@ -114,6 +114,7 @@ export const voiceUrl = (id: string, g: Gender = gender) =>
 export const textToVoiceId = (text: string) => TEXT[norm(text)] ?? null;
 
 let queue: string[] = [];
+let playing = false;
 let el: HTMLAudioElement | null = null;
 let native: ReturnType<typeof createAudioPlayer> | null = null;
 
@@ -124,6 +125,7 @@ function getEl() {
     el = new Audio();
     el.preload = 'auto';
     el.addEventListener('ended', playNext);
+    el.addEventListener('error', () => { if (playing) playNext(); });
   }
   return el;
 }
@@ -144,14 +146,15 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
 
 function playNext() {
   const id = queue.shift();
-  if (!id || !enabled) return;
+  if (!id || !enabled) { playing = false; return; }
+  playing = true;
   const url = voiceUrl(id);
   if (Platform.OS === 'web') {
     const a = getEl();
     a.muted = false;
     a.src = url;
     a.volume = 1;
-    a.play().catch(() => { /* 사용자가 아직 화면을 누르지 않음 */ });
+    a.play().catch(() => { playing = false; /* 사용자가 아직 화면을 누르지 않음 */ });
   } else {
     if (!native) {
       native = createAudioPlayer({ uri: url });
@@ -168,20 +171,33 @@ export function say(...ids: (string | null | undefined)[]) {
   queue = ids.filter(Boolean) as string[];
   playNext();
 }
+/**
+ * 지금 나오는 말을 끊지 않고, 끝나면 이어서 재생한다(구슬의 들숨·날숨 안내용).
+ * 기다리는 말은 늘 가장 최근 것 하나만 남긴다
+ */
+export function sayAfter(...ids: (string | null | undefined)[]) {
+  if (!enabled) return;
+  const next = ids.filter(Boolean) as string[];
+  if (!playing) { queue = next; playNext(); } else queue = next;
+}
 /** 화면 문구로 재생한다(녹음이 없는 문구는 건너뛴다) */
 export function sayText(...texts: string[]) {
   say(...texts.map(textToVoiceId));
 }
 /** 호흡세기 숫자: 1~9는 하나~아홉, 10·20 … 150은 열 · 스물 … 백쉰 */
-export function sayCount(n: number) {
+export function sayCount(n: number, wait = false) {
   if (n <= 0) return;
   const r = n % 10;
-  if (r) return say(`n0${r}`);
   const t = n <= 150 ? n : n % 100 || 100;
-  say(`n${t}`);
+  const id = r ? `n0${r}` : `n${t}`;
+  if (wait) sayAfter(id); else say(id);
+}
+export function sayTextAfter(...texts: string[]) {
+  sayAfter(...texts.map(textToVoiceId));
 }
 export function stopVoice() {
   queue = [];
+  playing = false;
   try { if (el) { el.pause(); el.currentTime = 0; } } catch { /* 무시 */ }
   try { native?.pause(); } catch { /* 무시 */ }
 }
