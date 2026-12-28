@@ -2,7 +2,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
-import { Btn, Chip, ErrorText, H1, Label, Loading, Screen, TopBar } from '../components/ui';
+import { Btn, Chip, ErrorText, H1, Label, Loading, P, Screen, TopBar } from '../components/ui';
 import { api } from '../lib/api';
 import { MODE_LABEL, STAGE_LABEL } from '../lib/labels';
 import { C, F } from '../lib/theme';
@@ -48,6 +48,7 @@ export default function MedSetup() {
     <Screen>
       <TopBar onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/meditation'))} />
       <H1>{MODE_LABEL[mode] ?? '명상'}</H1>
+      {mode === 'FREQUENCY' ? <P style={{ color: C.strong, fontWeight: '600' }}>🎧 주파수 명상은 이어폰을 끼고 들어 주세요. 왼쪽·오른쪽 귀에 서로 다른 소리가 들어가야 효과가 납니다.</P> : null}
       {mode === 'DEEP_BREATH' ? (
         <Text style={st.small}>깊은 심호흡 세 번 · 들숨 3초 · 날숨 7초 · 약 30초</Text>
       ) : (
@@ -78,13 +79,15 @@ export default function MedSetup() {
           <Text style={st.small}>멈춤 포함 · 3·3은 숨 한 번 6초 · 나머지는 단계가 오르면 열려요</Text>
         </>
       ) : null}
-      <Pressable style={st.bgm} onPress={() => router.push('/music')}>
-        <View>
-          <Text style={st.small}>배경음악 · 호흡 템포에 맞춤</Text>
-          <Text style={st.t}>{me.bgm_title ?? '없음'}</Text>
-        </View>
-        <Text style={{ fontSize: 20, color: C.muted }}>›</Text>
-      </Pressable>
+      {mode !== 'FREQUENCY' ? (
+        <Pressable style={st.bgm} onPress={() => router.push('/music')}>
+          <View>
+            <Text style={st.small}>배경음악 · 호흡 템포에 맞춤</Text>
+            <Text style={st.t}>{me.bgm_title ?? '없음'}</Text>
+          </View>
+          <Text style={{ fontSize: 20, color: C.muted }}>›</Text>
+        </Pressable>
+      ) : <Text style={st.small}>주파수 명상은 배경음악 대신 핑크·브라운 소음을 재생 화면에서 고를 수 있어요</Text>}
       <View style={st.line}>
         <Text style={st.t}>안내 음성</Text>
         <Switch value={voice} onValueChange={setVoice} trackColor={{ true: C.strong, false: C.line }} thumbColor="#FFFFFF" {...({ activeThumbColor: '#FFFFFF' } as object)} />

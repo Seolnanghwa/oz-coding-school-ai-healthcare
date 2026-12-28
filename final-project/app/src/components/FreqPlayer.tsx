@@ -111,6 +111,13 @@ export function FreqPlayer({ totalSec, paused, onComplete, onUnavailable }: {
 
   return (
     <View style={{ gap: 14 }}>
+      <View style={st.ear} accessibilityRole="alert">
+        <Text style={st.earIcon}>🎧</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={st.earT}>이어폰을 끼고 들어 주세요</Text>
+          <Text style={st.earS}>{wave === 'binaural' ? '바이노럴은 왼쪽·오른쪽 귀에 서로 다른 소리가 들어가야 효과가 납니다.' : '이어폰으로 들어야 소리의 출렁임을 또렷하게 느낄 수 있어요.'}</Text>
+        </View>
+      </View>
       <View style={st.bands}>
         {BANDS.map((b, i) => (
           <View key={b.code} style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -159,7 +166,7 @@ export function FreqPlayer({ totalSec, paused, onComplete, onUnavailable }: {
         <Text style={st.label}>소리 크기</Text>
         <Slider value={vol} onChange={setVol} />
       </View>
-      <Text style={[st.small, { textAlign: 'center' }]}>이어폰으로 들으면 더 좋고, 스피커로도 들을 수 있어요 · 운전 중에는 쓰지 마세요</Text>
+      <Text style={[st.small, { textAlign: 'center' }]}>이어폰을 끼고 소리를 작게 시작해 주세요 · 운전 중에는 쓰지 마세요</Text>
     </View>
   );
 }
@@ -237,6 +244,10 @@ function Slider({ value, onChange }: { value: number; onChange: (v: number) => v
 }
 
 const st = StyleSheet.create({
+  ear: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, backgroundColor: C.soft, borderWidth: 1.5, borderColor: C.acc, padding: 12 },
+  earIcon: { fontSize: 26 },
+  earT: { fontFamily: F.title, fontSize: 16, fontWeight: '700', color: C.ink },
+  earS: { fontFamily: F.body, fontSize: 12.5, color: C.muted, lineHeight: 18 },
   bands: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 2 },
   band: { paddingHorizontal: 8, paddingVertical: 5, borderRadius: 10, alignItems: 'center' },
   bandOn: { backgroundColor: C.soft, borderWidth: 1.5, borderColor: C.ink },

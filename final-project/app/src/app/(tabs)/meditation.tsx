@@ -11,7 +11,7 @@ const CARDS = [
   { mode: 'DEEP_BREATH', title: '심호흡', desc: '깊게 들이쉬고 길게 내쉬기' },
   { mode: 'BREATHING', title: '호흡 명상', desc: '숨의 흐름을 따라가기' },
   { mode: 'COUNTING', title: '호흡세기 명상', desc: '숨마다 하나에서 열까지' },
-  { mode: 'FREQUENCY', title: '주파수 명상', desc: '소리에 머물기' },
+  { mode: 'FREQUENCY', title: '주파수 명상', desc: '소리에 머물기 · 🎧 이어폰 필요' },
 ];
 
 /** M-01 명상 홈 (UX 캔버스 Med_Home) */
