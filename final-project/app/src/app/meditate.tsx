@@ -30,6 +30,8 @@ export default function Meditate() {
   const [paused, setPaused] = useState(false);
   const [voice, setVoice] = useState(true);
   const [done, setDone] = useState(false);
+  // 주파수 명상은 들어가기 전에 깊은 심호흡 세 번을 먼저 한다
+  const [warm, setWarm] = useState(mode === 'FREQUENCY');
   const [mood, setMood] = useState<string | null>(null);
   const used = useRef(0);
   const [seed] = useState(() => Math.floor(Date.now() / 1000));
@@ -49,13 +51,13 @@ export default function Meditate() {
   }, []);
 
   useEffect(() => {
-    if (paused || done) return;
+    if (paused || done || warm) return;
     const t = setInterval(() => {
       used.current += 1;
       setLeft((v) => (v <= 1 ? 0 : v - 1));
     }, 1000);
     return () => clearInterval(t);
-  }, [paused, done]);
+  }, [paused, done, warm]);
   useEffect(() => { if (left === 0) setDone(true); }, [left]);
 
   const save = async (m: string | null) => {
@@ -86,6 +88,23 @@ export default function Meditate() {
 
   const inS = Math.round((pat.inhale_ms + pat.hold_top_ms) / 1000);
   const outS = Math.round((pat.exhale_ms + pat.hold_bottom_ms) / 1000);
+  if (mode === 'FREQUENCY' && warm) {
+    return (
+      <Screen scroll={false}>
+        <View style={st.top}>
+          <Pressable accessibilityRole="button" onPress={() => router.back()}><Text style={st.link}>나가기</Text></Pressable>
+          <Text style={st.small}>주파수 명상 준비</Text>
+        </View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18 }}>
+          <H1 style={{ textAlign: 'center' }}>{'들어가기 전에\n깊은 심호흡 세 번'}</H1>
+          <Text style={st.small}>🎧 이어폰을 끼고 들어 주세요</Text>
+          <Orb pattern={DEEP} breaths={3} size={140} cueSize={19} onDone={() => setWarm(false)}
+            cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다" />
+        </View>
+      </Screen>
+    );
+  }
+
   if (mode === 'FREQUENCY') {
     return (
       <Screen>

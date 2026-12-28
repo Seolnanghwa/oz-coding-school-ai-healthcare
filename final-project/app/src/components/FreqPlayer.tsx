@@ -5,7 +5,7 @@ import Svg, { Circle, Line, Path, Polyline } from 'react-native-svg';
 import { FADE, LEVEL, type NoiseType, type WaveMode } from '../lib/freq/constants';
 import { bandOf, beatAt, scaleCurve, type CurvePoint } from '../lib/freq/curve';
 import { SoundSession } from '../lib/freq/engine';
-import { BANDS, CARRIERS, FLOWS, loadFreqPrefs, saveFreqPrefs, type FreqKind } from '../lib/freqPrefs';
+import { BANDS, CARRIERS, FLOWS, LOW_CARRIER, loadFreqPrefs, saveFreqPrefs, type FreqKind } from '../lib/freqPrefs';
 import { C, F } from '../lib/theme';
 import { Chip } from './ui';
 
@@ -131,6 +131,7 @@ export function FreqPlayer({ totalSec, paused, kind, hz: singleHzValue, preset, 
       <Group label="기준음">
         {CARRIERS.map((c) => <Chip key={c} label={`${c}Hz`} on={carrier === c} onPress={() => setCarrier(c)} />)}
       </Group>
+      {carrier < LOW_CARRIER ? <Text style={st.lowNote}>🎧 60·80Hz는 아주 낮은 소리라, 오버이어 헤드폰이나 귀를 막는 커널형 이어폰으로 들어 주세요. 귀에 걸치는 오픈형 이어폰은 소리가 잘 안 들릴 수 있어요.</Text> : null}
       <Group label="배경 소리">
         <Chip label="핑크 소음" on={noise === 'pink'} onPress={() => setNoise('pink')} />
         <Chip label="브라운 소음" on={noise === 'brown'} onPress={() => setNoise('brown')} />
@@ -243,6 +244,7 @@ const st = StyleSheet.create({
   waveBox: { borderRadius: 14, backgroundColor: C.soft, padding: 10, gap: 4 },
   label: { fontFamily: F.body, fontSize: 13, fontWeight: '600', color: C.ink },
   small: { fontFamily: F.body, fontSize: 12, color: C.muted },
+  lowNote: { fontFamily: F.body, fontSize: 12.5, color: C.strong, lineHeight: 18, marginTop: -6 },
   warn: { fontFamily: F.body, fontSize: 13, color: '#B3261E', textAlign: 'center' },
   track: { height: 28, justifyContent: 'center' },
   base: { position: 'absolute', left: 0, right: 0, height: 6, borderRadius: 3, backgroundColor: C.line },

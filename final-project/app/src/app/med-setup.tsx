@@ -58,7 +58,12 @@ export default function MedSetup() {
     <Screen>
       <TopBar onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/meditation'))} />
       <H1>{MODE_LABEL[mode] ?? '명상'}</H1>
-      {mode === 'FREQUENCY' ? <P style={{ color: C.strong, fontWeight: '600' }}>🎧 이어폰을 끼고 들어 주세요</P> : null}
+      {mode === 'FREQUENCY' ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <P style={{ color: C.strong, fontWeight: '600' }}>🎧 이어폰을 끼고 들어 주세요</P>
+          <Pressable accessibilityRole="link" onPress={() => router.push('/freq-guide')} style={st.guideBtn}><Text style={st.guideT}>사용법 ›</Text></Pressable>
+        </View>
+      ) : null}
       {freq ? (
         <>
           <Label>방식</Label>
@@ -164,6 +169,8 @@ const st = StyleSheet.create({
   cellOn: { borderWidth: 1.5, borderColor: C.strong, backgroundColor: C.soft },
   cellT: { fontFamily: F.body, fontSize: 15, color: C.ink },
   cellS: { fontFamily: F.body, fontSize: 10.5, color: C.muted, marginTop: 2 },
+  guideBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: C.line, backgroundColor: C.card },
+  guideT: { fontFamily: F.body, fontSize: 13, fontWeight: '600', color: C.strong },
   flow: { padding: 14, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, gap: 2 },
   bgm: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48 },
