@@ -2,9 +2,10 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { FreqPlayer } from '../components/FreqPlayer';
 import { DEEP, MED_CUE_FIRST, MED_CUES, Orb, T33, type Pattern } from '../components/Orb';
 import { ScienceCard } from '../components/ScienceCard';
-import { Btn, Chip, H1, P, Screen } from '../components/ui';
+import { Btn, Chip, H1, Screen } from '../components/ui';
 import { api } from '../lib/api';
 import { useBgm } from '../lib/bgm';
 import { AFTER_MOOD, MODE_LABEL } from '../lib/labels';
@@ -79,6 +80,22 @@ export default function Meditate() {
 
   const inS = Math.round((pat.inhale_ms + pat.hold_top_ms) / 1000);
   const outS = Math.round((pat.exhale_ms + pat.hold_bottom_ms) / 1000);
+  if (mode === 'FREQUENCY') {
+    return (
+      <Screen>
+        <View style={st.top}>
+          <Pressable accessibilityRole="button" onPress={() => setDone(true)}><Text style={st.link}>마치기</Text></Pressable>
+          <Text style={st.small}>주파수 명상  남은 {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</Text>
+        </View>
+        <FreqPlayer totalSec={total} paused={paused} onComplete={() => setDone(true)} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Btn title={paused ? '이어 하기' : '잠시 멈춤'} kind="soft" style={{ flex: 1 }} onPress={() => setPaused(!paused)} />
+          <Btn title={voice ? '🔈 안내 음성 켬' : '🔇 안내 음성 끔'} kind="ghost" style={{ flex: 1 }} onPress={() => setVoice(!voice)} />
+        </View>
+      </Screen>
+    );
+  }
+
   return (
     <Screen scroll={false}>
       <View style={st.top}>
@@ -99,7 +116,6 @@ export default function Meditate() {
       <Text style={[st.small, { textAlign: 'center' }]}>
         {mode === 'COUNTING' ? '내쉴 때마다 하나씩' : mode === 'FREQUENCY' ? '이어폰으로 들으면 더 좋아요 · 운전 중에는 쓰지 마세요' : `들숨 ${inS}초 · 날숨 ${outS}초`}
       </Text>
-      {mode === 'FREQUENCY' ? <P muted style={{ textAlign: 'center' }}>주파수 소리는 다음 업데이트에서 들려 드려요</P> : null}
       <Text style={[st.small, { textAlign: 'center' }]}>♪ {info?.bgm_title ?? '배경음악 없음'}</Text>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Btn title={paused ? '이어 하기' : '잠시 멈춤'} kind="soft" style={{ flex: 1 }} onPress={() => setPaused(!paused)} />
