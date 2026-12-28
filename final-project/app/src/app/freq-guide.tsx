@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Btn, H1, P, Screen, TopBar } from '../components/ui';
+import { BANDS } from '../lib/freqPrefs';
 import { C, F } from '../lib/theme';
 
 const back = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/meditation'));
@@ -15,7 +16,7 @@ export default function FreqGuide() {
       <P muted>소리에 귀를 맡기고 머무는 명상입니다. 처음이라면 아래 순서대로 해 보세요.</P>
 
       <Step n="1" title="준비">
-        <Line>🎧 이어폰을 끼고 들어 주세요.</Line>
+        <Line>🎧 이어폰·(오버이어)헤드폰을 끼고 들어 주세요.</Line>
         <Line>소리 크기는 작게 시작해서 편한 만큼만 올려 주세요.</Line>
         <Line>편히 앉거나 누운 자세에서 시작합니다. 운전 중이나 걷는 중에는 쓰지 마세요.</Line>
       </Step>
@@ -26,23 +27,34 @@ export default function FreqGuide() {
 
       <Step n="3" title="방식 고르기">
         <Line><B>한 가지 파장</B>: 처음부터 끝까지 같은 파장으로 듣습니다. 1분부터 45분까지 고를 수 있어요.</Line>
-        <Line><B>흐름 (원본)</B>: 파장이 정해진 순서대로 천천히 바뀝니다. 시간을 줄이지 않고 처음 만든 길이 그대로 들려요.</Line>
+        <Line><B>흐름</B>: 파장이 정해진 순서대로 천천히 바뀝니다. 시간을 줄이지 않고 처음 만든 길이 그대로 들려요.</Line>
       </Step>
 
       <Step n="4" title="파장 고르기">
-        <Row k="감마 40Hz" v="또렷하게 깨어 있기" />
-        <Row k="베타 14Hz" v="긴장 풀기, 생각 정리" />
-        <Row k="알파 10Hz" v="편안하면서 깨어 있기 · 처음이라면 여기서 시작" />
-        <Row k="세타 6Hz" v="생각 가라앉히기" />
-        <Row k="세타·델타 4Hz" v="깊은 이완, 잠들기 직전" />
-        <Row k="델타 3Hz" v="깊이 쉬기" />
-        <Row k="직접" v="1~40Hz 사이에서 원하는 값을 넣습니다" />
-        <Line>세타·델타처럼 낮은 파장은 졸음이 올 수 있어요. 쉬는 시간이나 잠들기 전에 들어 주세요.</Line>
+        <View style={st.table}>
+          <View style={[st.tr, st.th]}>
+            <Text style={[st.td, st.c1, st.thT]}>대역</Text><Text style={[st.td, st.c2, st.thT]}>대표값</Text>
+            <Text style={[st.td, st.c2, st.thT]}>범위</Text><Text style={[st.td, st.c3, st.thT]}>상태</Text>
+          </View>
+          {BANDS.map((b, i) => (
+            <View key={b.code} style={[st.tr, i % 2 === 1 && { backgroundColor: C.soft }]}>
+              <Text style={[st.td, st.c1, { fontWeight: '700', color: C.strong }]}>{b.label}</Text>
+              <Text style={[st.td, st.c2]}>{b.hz}Hz</Text>
+              <Text style={[st.td, st.c2]}>{b.min}~{b.max}Hz</Text>
+              <Text style={[st.td, st.c3]}>{b.phase}</Text>
+            </View>
+          ))}
+        </View>
+        <Line>대역을 누르면 대표값으로 시작하고, 아래 −·+ 버튼으로 그 대역 안에서 0.5Hz씩 옮길 수 있어요.</Line>
+        <Line><B>세타·델타 4Hz</B>: 두 대역의 경계로, 잠들기 직전의 깊은 이완에 쓰입니다.</Line>
+        <Line><B>직접</B>: 1~50Hz 사이에서 원하는 값을 넣습니다.</Line>
+        <Line>처음이라면 알파 10Hz부터 시작해 보세요. 세타·델타처럼 낮은 파장은 졸음이 올 수 있어요.</Line>
       </Step>
 
       <Step n="5" title="기준음 고르기">
         <Line>기준음은 귀에 들리는 소리의 높낮이입니다. 숫자가 낮을수록 낮고 차분한 소리, 높을수록 맑고 또렷한 소리예요.</Line>
-        <Line>10가지 중에 고르거나, '직접'을 눌러 20~400Hz 사이에서 막대와 −·+ 버튼으로 1Hz씩 맞출 수 있어요.</Line>
+        <Line>10가지 중에 고르거나, '직접'을 눌러 5~470Hz 사이에서 막대와 −·+ 버튼으로 1Hz씩 맞출 수 있어요.</Line>
+        <Line>20Hz보다 낮은 기준음은 귀에 거의 들리지 않을 수 있어요.</Line>
         <Line>100Hz보다 낮은 소리는 오버이어 헤드폰이나 귀를 막는 커널형 이어폰으로 들어 주세요.</Line>
       </Step>
 
@@ -96,6 +108,12 @@ const st = StyleSheet.create({
   num: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.soft, color: C.strong, textAlign: 'center', lineHeight: 26, fontFamily: F.body, fontWeight: '700', overflow: 'hidden' },
   title: { fontFamily: F.title, fontSize: 17, fontWeight: '700', color: C.ink },
   line: { fontFamily: F.body, fontSize: 14, color: C.ink, lineHeight: 21 },
+  table: { borderWidth: 1, borderColor: C.line, borderRadius: 12, overflow: 'hidden' },
+  tr: { flexDirection: 'row', alignItems: 'center' },
+  th: { backgroundColor: C.strong },
+  thT: { color: '#FFFFFF', fontWeight: '700' },
+  td: { fontFamily: F.body, fontSize: 13, color: C.ink, paddingVertical: 8, paddingHorizontal: 6 },
+  c1: { width: 52 }, c2: { width: 70 }, c3: { flex: 1 },
   row: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
   k: { width: 96, fontFamily: F.body, fontSize: 13.5, fontWeight: '700', color: C.strong },
   v: { flex: 1, fontFamily: F.body, fontSize: 13.5, color: C.ink, lineHeight: 20 },

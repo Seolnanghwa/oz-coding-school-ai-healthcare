@@ -1,4 +1,4 @@
-// 소리에 쓰이는 숫자: gyeol 원본에서 잰 값 그대로. 숨 한모금은 뇌파 상한만 감마 40Hz까지 넓혔다.
+// 소리에 쓰이는 숫자: gyeol 원본에서 잰 값 그대로. 숨 한모금은 뇌파 상한만 감마 50Hz까지 넓혔다.
 
 export type WaveMode = 'binaural' | 'isochronic';
 export type NoiseType = 'pink' | 'brown' | 'none';
@@ -7,7 +7,7 @@ export type NoiseType = 'pink' | 'brown' | 'none';
 export const CARRIER = { min: 0, max: 400, default: 200 } as const;
 
 /** Brainwave frequency (beat), in Hz. */
-export const BEAT = { min: 1, max: 40, fallback: 10, step: 0.5 } as const;
+export const BEAT = { min: 1, max: 50, fallback: 10, step: 0.5 } as const;
 
 /** Session length, in minutes. */
 export const DURATION_MIN = { min: 5, max: 60, default: 30 } as const;

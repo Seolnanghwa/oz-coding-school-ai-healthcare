@@ -37,15 +37,17 @@ export default function MedSetup() {
   }, []));
 
   const freq = mode === 'FREQUENCY';
-  const hzOk = fp.band !== 'CUSTOM' || (Number(fp.customHz) >= 1 && Number(fp.customHz) <= 40);
+  const hzOk = fp.band !== 'CUSTOM' || (Number(fp.customHz) >= 1 && Number(fp.customHz) <= 50);
+  const band = SINGLE_OPTIONS.find((b) => b.code === fp.band);
+  const curHz = singleHz(fp.band, fp.customHz, fp.bandHz);
   const sec = mode === 'DEEP_BREATH' ? 30 : freq ? freqSessionSec(fp) : (min === 'custom' ? Math.max(1, Number(custom) || 0) : min) * 60;
   const start = async () => {
     try {
       if (asDefault && mode !== 'DEEP_BREATH') await api('/me/settings', { method: 'PATCH', body: { meditation_mode: mode, default_duration_sec: sec, pattern_code: code, voice_on: voice } });
       else await api('/me/settings', { method: 'PATCH', body: { voice_on: voice } });
       if (freq) {
-        saveFreqPrefs({ kind: fp.kind, band: fp.band, customHz: fp.customHz, min: fp.min, custom: fp.custom, preset: fp.preset });
-        router.replace(`/meditate?mode=FREQUENCY&sec=${sec}&kind=${fp.kind}&band=${fp.band}&hz=${singleHz(fp.band, fp.customHz)}&preset=${fp.preset}`);
+        saveFreqPrefs({ kind: fp.kind, band: fp.band, bandHz: fp.bandHz, customHz: fp.customHz, min: fp.min, custom: fp.custom, preset: fp.preset });
+        router.replace(`/meditate?mode=FREQUENCY&sec=${sec}&kind=${fp.kind}&band=${fp.band}&hz=${curHz}&preset=${fp.preset}`);
         return;
       }
       router.replace(`/meditate?mode=${mode}&sec=${sec}&code=${code}`);
@@ -60,7 +62,7 @@ export default function MedSetup() {
       <H1>{MODE_LABEL[mode] ?? '명상'}</H1>
       {mode === 'FREQUENCY' ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <P style={{ color: C.strong, fontWeight: '600' }}>🎧 이어폰을 끼고 들어 주세요</P>
+          <P style={{ color: C.strong, fontWeight: '600', flex: 1 }}>🎧 이어폰·(오버이어)헤드폰을 끼고 들어 주세요</P>
           <Pressable accessibilityRole="link" onPress={() => router.push('/freq-guide')} style={st.guideBtn}><Text style={st.guideT}>사용법 ›</Text></Pressable>
         </View>
       ) : null}
@@ -69,17 +71,27 @@ export default function MedSetup() {
           <Label>방식</Label>
           <View style={st.chips}>
             <Chip label="한 가지 파장" on={fp.kind === 'single'} onPress={() => setF({ kind: 'single' })} />
-            <Chip label="흐름 (원본)" on={fp.kind === 'flow'} onPress={() => setF({ kind: 'flow' })} />
+            <Chip label="흐름" on={fp.kind === 'flow'} onPress={() => setF({ kind: 'flow' })} />
           </View>
           {fp.kind === 'single' ? (
             <>
               <Label>파장</Label>
               <View style={st.chips}>
-                {SINGLE_OPTIONS.map((b) => <Chip key={b.code} label={`${b.label} ${b.hz}Hz`} on={fp.band === b.code} onPress={() => setF({ band: b.code })} />)}
+                {SINGLE_OPTIONS.map((b) => <Chip key={b.code} label={`${b.label} ${b.hz}Hz`} on={fp.band === b.code} onPress={() => setF({ band: b.code, bandHz: b.hz })} />)}
                 <Chip label="직접" on={fp.band === 'CUSTOM'} onPress={() => setF({ band: 'CUSTOM' })} />
               </View>
-              {fp.band === 'CUSTOM' ? <TextInput style={st.input} placeholder="1~40Hz (예: 4.5)" keyboardType="decimal-pad" value={fp.customHz} onChangeText={(t) => setF({ customHz: t })} placeholderTextColor="#A79FBA" /> : null}
-              <Text style={st.small}>{fp.band === 'CUSTOM' ? (hzOk ? `${singleHz('CUSTOM', fp.customHz)}Hz · ` : '1~40 사이 숫자를 넣어 주세요 · ') : `${SINGLE_OPTIONS.find((b) => b.code === fp.band)?.phase} · `}처음부터 끝까지 같은 파장으로 들려요</Text>
+              {band && band.min < band.max ? (
+                <View style={st.tune}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="파장 0.5Hz 낮추기" disabled={curHz <= band.min} onPress={() => setF({ bandHz: curHz - 0.5 })} style={[st.tuneBtn, curHz <= band.min && { opacity: 0.35 }]}><Text style={st.tuneT}>−</Text></Pressable>
+                  <View style={{ alignItems: 'center' }}>
+                    <Text style={st.tuneV}>{curHz.toFixed(1)}Hz</Text>
+                    <Text style={st.small}>{band.label} {band.min}~{band.max}Hz 안에서 0.5Hz씩</Text>
+                  </View>
+                  <Pressable accessibilityRole="button" accessibilityLabel="파장 0.5Hz 높이기" disabled={curHz >= band.max} onPress={() => setF({ bandHz: curHz + 0.5 })} style={[st.tuneBtn, curHz >= band.max && { opacity: 0.35 }]}><Text style={st.tuneT}>+</Text></Pressable>
+                </View>
+              ) : null}
+              {fp.band === 'CUSTOM' ? <TextInput style={st.input} placeholder="1~50Hz (예: 4.5)" keyboardType="decimal-pad" value={fp.customHz} onChangeText={(t) => setF({ customHz: t })} placeholderTextColor="#A79FBA" /> : null}
+              <Text style={st.small}>{fp.band === 'CUSTOM' ? (hzOk ? `${singleHz('CUSTOM', fp.customHz)}Hz · ` : '1~50 사이 숫자를 넣어 주세요 · ') : `${SINGLE_OPTIONS.find((b) => b.code === fp.band)?.phase} · `}처음부터 끝까지 같은 파장으로 들려요</Text>
               <Label>시간</Label>
               <View style={st.chips}>
                 {SINGLE_MINS.map((m) => <Chip key={m} label={`${m}분`} on={fp.min === m} onPress={() => setF({ min: m })} />)}
@@ -98,7 +110,7 @@ export default function MedSetup() {
                   </Pressable>
                 ))}
               </View>
-              <Text style={st.small}>흐름은 시간을 줄이지 않고 원본 그대로 재생해요. 중간에 마쳐도 기록돼요.</Text>
+              <Text style={st.small}>흐름은 시간을 줄이지 않고 처음 만든 길이 그대로 재생해요. 중간에 마쳐도 기록돼요.</Text>
             </>
           )}
         </>
@@ -169,6 +181,10 @@ const st = StyleSheet.create({
   cellOn: { borderWidth: 1.5, borderColor: C.strong, backgroundColor: C.soft },
   cellT: { fontFamily: F.body, fontSize: 15, color: C.ink },
   cellS: { fontFamily: F.body, fontSize: 10.5, color: C.muted, marginTop: 2 },
+  tune: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 10, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card },
+  tuneBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  tuneT: { fontSize: 22, color: C.strong },
+  tuneV: { fontFamily: F.title, fontSize: 22, fontWeight: '700', color: C.ink },
   guideBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: C.line, backgroundColor: C.card },
   guideT: { fontFamily: F.body, fontSize: 13, fontWeight: '600', color: C.strong },
   flow: { padding: 14, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, gap: 2 },

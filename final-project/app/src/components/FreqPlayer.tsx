@@ -5,13 +5,13 @@ import Svg, { Circle, Line, Path, Polyline } from 'react-native-svg';
 import { FADE, LEVEL, type NoiseType, type WaveMode } from '../lib/freq/constants';
 import { bandOf, beatAt, scaleCurve, type CurvePoint } from '../lib/freq/curve';
 import { SoundSession } from '../lib/freq/engine';
-import { BANDS, CARRIER_RANGE, CARRIERS, FLOWS, LOW_CARRIER, loadFreqPrefs, saveFreqPrefs, type FreqKind } from '../lib/freqPrefs';
+import { AUDIBLE_MIN, BANDS, CARRIER_RANGE, CARRIERS, FLOWS, LOW_CARRIER, loadFreqPrefs, saveFreqPrefs, type FreqKind } from '../lib/freqPrefs';
 import { C, F } from '../lib/theme';
 import { Chip } from './ui';
 
 const GUIDE_TEXT: Record<string, string> = {
-  GAMMA: '감마파입니다. 또렷하게 깨어 있는 마음에서 시작합니다.',
-  BETA: '베타파입니다. 바쁘게 움직이던 생각을 조금씩 내려놓습니다.',
+  GAMMA: '감마파입니다. 또렷하게 깨어 몰입합니다.',
+  BETA: '베타파입니다. 차분하게 집중합니다.',
   ALPHA: '알파파입니다. 몸이 편안해지고 숨이 느려집니다.',
   THETA: '세타파입니다. 생각이 가라앉고 고요해집니다.',
   DELTA: '델타파입니다. 아무것도 하지 않고 그대로 머뭅니다.',
@@ -104,7 +104,7 @@ export function FreqPlayer({ totalSec, paused, kind, hz: singleHzValue, preset, 
     <View style={{ gap: 14 }}>
       <View style={st.ear} accessibilityRole="alert">
         <Text style={st.earIcon}>🎧</Text>
-        <Text style={st.earT}>이어폰을 끼고 들어 주세요</Text>
+        <Text style={st.earT}>이어폰·(오버이어)헤드폰을 끼고 들어 주세요</Text>
       </View>
       <View style={st.bands}>
         {BANDS.map((b, i) => (
@@ -154,7 +154,7 @@ export function FreqPlayer({ totalSec, paused, kind, hz: singleHzValue, preset, 
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={st.small}>{CARRIER_RANGE.min}Hz</Text><Text style={st.small}>{CARRIER_RANGE.max}Hz</Text></View>
         </View>
       ) : null}
-      {draft < LOW_CARRIER ? <Text style={st.lowNote}>🎧 100Hz보다 낮은 소리는 오버이어 헤드폰이나 귀를 막는 커널형 이어폰으로 들어 주세요. 귀에 걸치는 오픈형 이어폰은 소리가 잘 안 들릴 수 있어요.</Text> : null}
+      {draft < LOW_CARRIER ? <Text style={st.lowNote}>🎧 {draft < AUDIBLE_MIN ? '20Hz보다 낮은 기준음은 귀에 거의 들리지 않을 수 있어요. ' : ''}100Hz보다 낮은 소리는 오버이어 헤드폰이나 귀를 막는 커널형 이어폰으로 들어 주세요. 귀에 걸치는 오픈형 이어폰은 소리가 잘 안 들릴 수 있어요.</Text> : null}
       <Group label="배경 소리">
         <Chip label="핑크 소음" on={noise === 'pink'} onPress={() => setNoise('pink')} />
         <Chip label="브라운 소음" on={noise === 'brown'} onPress={() => setNoise('brown')} />
@@ -187,7 +187,7 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
 function CurveGraph({ points, pos, total }: { points: CurvePoint[]; pos: number; total: number }) {
   const [w, setW] = useState(320);
   const H = 110; const pad = 6;
-  const lo = Math.log(2); const hi = Math.log(45);
+  const lo = Math.log(2); const hi = Math.log(55);
   const y = (hz: number) => pad + (1 - (Math.log(Math.max(2, hz)) - lo) / (hi - lo)) * (H - pad * 2);
   const x = (t: number) => pad + (t / Math.max(1, total)) * (w - pad * 2);
   const line = points.map((p) => `${x(p.timeSec)},${y(p.beatHz)}`).join(' ');
