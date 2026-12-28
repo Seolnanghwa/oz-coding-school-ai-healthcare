@@ -57,8 +57,7 @@ function followCurve(
 }
 
 /**
- * Binaural: a steady tone in each ear, half the beat below the carrier on the left and
- * half above on the right. The listener's brain hears the difference as the beat.
+ * 바이노럴: 두 귀에 높이가 조금 다른 음을 따로 들려주면, 뇌가 그 차이를 출렁임(뇌파)으로 듣는다.
  */
 function binauralTone({ context, destination, carrierHz, points, sessionSec, audioSec }: ToneOptions): Tone {
   const merger = context.createChannelMerger(2);
@@ -70,9 +69,11 @@ function binauralTone({ context, destination, carrierHz, points, sessionSec, aud
   right.connect(merger, 0, 1);
   merger.connect(destination);
 
+  // 헤미싱크 방식: 오른쪽 귀는 기준음 그대로, 왼쪽 귀는 기준음 + 뇌파(예: 오른쪽 100Hz · 왼쪽 104Hz → 4Hz).
+  // (gyeol 원본은 기준음을 가운데 두고 뇌파의 절반씩 위아래로 나눴다)
   const voices: Voice[] = [
-    { pitch: left.frequency, toHz: (beat) => Math.max(0, carrierHz - beat / 2) },
-    { pitch: right.frequency, toHz: (beat) => Math.max(0, carrierHz + beat / 2) },
+    { pitch: left.frequency, toHz: (beat) => Math.max(0, carrierHz + beat) },
+    { pitch: right.frequency, toHz: () => Math.max(0, carrierHz) },
   ];
   const schedule: Tone['schedule'] = (fromSec, atSec) => followCurve(voices, points, fromSec, atSec);
   schedule(sessionSec, audioSec);
