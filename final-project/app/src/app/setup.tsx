@@ -5,6 +5,7 @@ import { Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from '
 
 import { Btn, Chip, ErrorText, H1, Label, Screen, Steps, TopBar } from '../components/ui';
 import { api } from '../lib/api';
+import { STAGE_LABEL } from '../lib/labels';
 import { C, F } from '../lib/theme';
 
 const KINDS = [{ code: 'CIGARETTE', label: '일반 담배' }, { code: 'E_CIG', label: '전자담배' }, { code: 'BOTH', label: '둘 다' }];
@@ -122,7 +123,7 @@ export default function Setup() {
                 <Pressable key={p.code} disabled={p.locked} onPress={() => setCode(p.code)} accessibilityState={{ disabled: p.locked, selected: on }}
                   style={[st.cell, p.locked && st.cellLock, on && st.cellOn]}>
                   <Text style={[st.cellT, p.locked && { color: '#A79FBA' }, on && { fontWeight: '700' }]}>{a} · {b}</Text>
-                  <Text style={st.cellS}>{p.locked ? '🔒' : '들숨 · 날숨'}</Text>
+                  <Text style={st.cellS}>{p.locked ? `🔒 ${(STAGE_LABEL[p.unlock_stage] ?? '').split(' ')[0]}단계` : '들숨 · 날숨'}</Text>
                 </Pressable>
               );
             })}

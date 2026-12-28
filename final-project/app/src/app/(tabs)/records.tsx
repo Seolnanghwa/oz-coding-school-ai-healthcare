@@ -2,6 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { DEEP, Orb } from '../../components/Orb';
 import { Card, Chip, ErrorText, H1, Loading, Screen } from '../../components/ui';
 import { api } from '../../lib/api';
 import { PERIODS } from '../../lib/labels';
@@ -137,7 +138,8 @@ export default function Records() {
             {TYPES.map((p) => <Chip key={p.code} label={p.label} on={type === p.code} onPress={() => setType(p.code)} />)}
           </View>
           {!list ? <Loading /> : list.days.length === 0 ? (
-            <Card style={{ gap: 10, alignItems: 'center', paddingVertical: 28 }}>
+            <Card style={{ gap: 10, alignItems: 'center', paddingVertical: 20 }}>
+              <Orb pattern={DEEP} size={90} cueIn="" cueOut="" />
               <Text style={st.row}>아직 기록이 없어요</Text>
               <Text style={st.small}>담배가 생각날 때 가운데 숨 한모금을 눌러 보세요.</Text>
               <Pressable onPress={() => router.push('/flow?entry=CENTER_BUTTON')} style={st.cta}><Text style={st.ctaT}>숨 한모금 시작</Text></Pressable>

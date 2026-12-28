@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { DEEP, Orb, T33, type Pattern } from '../components/Orb';
+import { countLabel, DEEP, MED_CUES, Orb, T33, type Pattern } from '../components/Orb';
 import { Stamp } from '../components/Stamp';
 import { Btn, Card, Chip, ErrorText, H1, P, Screen } from '../components/ui';
 import { api } from '../lib/api';
@@ -257,7 +257,7 @@ export default function Flow() {
         <>
           <Text style={st.h2}>심호흡 3번</Text>
           <View style={st.media}>
-            <Orb pattern={DEEP} breaths={3} size={190} onBreath={setBreaths} cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다"
+            <Orb pattern={DEEP} breaths={3} size={130} cueSize={19} onBreath={setBreaths} cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다"
               onDone={async () => { await call(`/smoking-events/${eid}/craving`, 'PATCH', { wants_to_smoke: wanted.current, deep_breath_done: true }); setStep('ASK_EXTEND'); }} />
           </View>
           <Text style={[st.close, { textAlign: 'center' }]}>들숨 3초 · 날숨 7초</Text>
@@ -285,7 +285,7 @@ export default function Flow() {
       body = (
         <>
           <Text style={st.label}>{MODE_LABEL[med.mode] ?? '호흡 명상'} · {med.pat.label ? `${med.pat.label} · ` : ''}남은 {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</Text>
-          <View style={{ flex: 1, justifyContent: 'center' }}><Orb pattern={med.pat} onBreath={setBreaths} center={med.mode === 'COUNTING' ? String((breaths % 10) + 1) : undefined} /></View>
+          <View style={{ flex: 1, justifyContent: 'center' }}><Orb pattern={med.pat} onBreath={setBreaths} size={140} cues={MED_CUES} cueSize={26} center={med.mode === 'COUNTING' ? countLabel(breaths + 1) : undefined} /></View>
           {med.mode === 'COUNTING' ? <Text style={[st.close, { textAlign: 'center' }]}>내쉴 때마다 하나씩</Text> : null}
           <Btn title="마치기" kind="soft" onPress={endMed} />
         </>
@@ -393,7 +393,7 @@ export default function Flow() {
         <>
           <Text style={st.label}>숨 한모금 한 번 더 · 심호흡 3번</Text>
           <View style={{ flex: 1, justifyContent: 'center' }}>
-            <Orb pattern={DEEP} breaths={3} cueIn="가슴 깊이, 크게 들이마십니다" cueOut="천천히 길게 내쉽니다"
+            <Orb pattern={DEEP} breaths={3} size={140} cueSize={19} cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다"
               onDone={async () => { if (sid) await call(`/meditation-sessions/${sid}`, 'PATCH', { actual_sec: 30, is_completed: true, breath_count: 3, after_mood: 'CALM' }); setStep('WELL'); }} />
           </View>
         </>

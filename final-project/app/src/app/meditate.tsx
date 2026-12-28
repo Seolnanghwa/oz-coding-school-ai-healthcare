@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { DEEP, Orb, T33, type Pattern } from '../components/Orb';
+import { countLabel, DEEP, MED_CUES, Orb, T33, type Pattern } from '../components/Orb';
 import { Btn, Chip, H1, P, Screen } from '../components/ui';
 import { api } from '../lib/api';
 import { AFTER_MOOD, MODE_LABEL } from '../lib/labels';
@@ -82,10 +82,10 @@ export default function Meditate() {
         {paused ? (
           <View style={st.paused}><Text style={st.pausedT}>잠시 멈춤</Text></View>
         ) : (
-          <Orb pattern={pat} onBreath={setBreaths} size={220}
-            cueIn={mode === 'DEEP_BREATH' ? '가슴 깊이 아랫배까지, 크게 들이마십니다' : '들이쉽니다'}
-            cueOut={mode === 'DEEP_BREATH' ? '가슴 속 찌꺼기까지, 천천히 내쉽니다' : '내쉽니다'}
-            center={mode === 'COUNTING' ? String((breaths % 10) + 1) : undefined} />
+          <Orb pattern={pat} onBreath={setBreaths} size={150} startAt={breaths}
+            cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다"
+            cues={mode === 'DEEP_BREATH' ? undefined : MED_CUES} cueSize={mode === 'DEEP_BREATH' ? 19 : 26}
+            center={mode === 'COUNTING' ? countLabel(breaths + 1) : undefined} />
         )}
       </View>
       <Text style={[st.small, { textAlign: 'center' }]}>
@@ -107,7 +107,7 @@ const st = StyleSheet.create({
   small: { fontFamily: F.body, fontSize: 12.5, color: C.muted },
   tag: { fontFamily: F.body, fontSize: 13, fontWeight: '600', color: C.strong, marginTop: 6 },
   stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  paused: { width: 220, height: 220, borderRadius: 110, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  paused: { width: 200, height: 200, borderRadius: 100, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   pausedT: { fontFamily: F.title, fontSize: 20, color: C.strong },
   stat: { flex: 1, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, padding: 12, gap: 2 },
   statV: { fontFamily: F.title, fontSize: 22, fontWeight: '700', color: C.ink },

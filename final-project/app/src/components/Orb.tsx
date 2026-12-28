@@ -1,20 +1,62 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { SvgXml } from 'react-native-svg';
 
 import { C, F } from '../lib/theme';
+import { BACK, FRONT, SPARK } from './planetSvg';
 
 export type Pattern = { inhale_ms: number; hold_top_ms: number; exhale_ms: number; hold_bottom_ms: number; label?: string };
 export const DEEP: Pattern = { inhale_ms: 2500, hold_top_ms: 1000, exhale_ms: 5000, hold_bottom_ms: 1500 };
 export const T33: Pattern = { inhale_ms: 2500, hold_top_ms: 500, exhale_ms: 2500, hold_bottom_ms: 500 };
 
-/** 호흡 원: 들숨에 커지고, 멈춤에는 크기 그대로, 날숨에 작아진다. breaths 번 하면 onDone. */
-export function Orb({ pattern, breaths, onBreath, onDone, size = 240, cueIn = '들이마십니다', cueOut = '내쉽니다', center }: {
+/** 호흡 명상 · 호흡세기 명상의 들숨·날숨 말 (UX 캔버스 Med_Breath · Med_Count 순서): 세 숨마다 되풀이 */
+export const MED_CUES: [string, string][] = [['들이마시고', '내어쉽니다'], ['들이쉽니다', '내쉽니다'], ['들이쉽니다', '내쉬고']];
+
+/** 호흡세기 숫자: 1~10, 다음 1~9 뒤 20, 1~9 뒤 30 … (10의 배수만 그대로, 나머지는 끝자리) */
+export const countLabel = (n: number) => String(n % 10 === 0 ? n : n % 10);
+
+const GLOW = '<svg viewBox="0 0 340 300"><defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="rgb(165,140,245)" stop-opacity=".35"/><stop offset=".68" stop-color="rgb(165,140,245)" stop-opacity="0"/></radialGradient></defs><circle cx="170" cy="150" r="130" fill="url(#g)"/></svg>';
+const SPHERE = '<svg viewBox="0 0 150 150"><defs><radialGradient id="s" cx="42%" cy="38%" r="62%"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".24" stop-color="#ECE3FF"/><stop offset=".6" stop-color="#A88BF0"/><stop offset="1" stop-color="#6A4AD4"/></radialGradient><radialGradient id="h" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#FFFFF5" stop-opacity=".9"/><stop offset=".7" stop-color="#FFFFF5" stop-opacity="0"/></radialGradient></defs><circle cx="75" cy="75" r="75" fill="url(#s)"/><circle cx="75" cy="75" r="30" fill="url(#h)"/></svg>';
+
+/** UX 캔버스의 '고리 달린 숨 원' (뒤 고리 · 빛나는 구 · 돌아가는 반짝이 · 앞 고리). size = 구의 지름 */
+export function Planet({ size = 150, scale }: { size?: number; scale: Animated.Value }) {
+  const spin = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const a = Animated.loop(Animated.timing(spin, { toValue: 1, duration: 40000, easing: Easing.linear, useNativeDriver: true }));
+    a.start();
+    return () => a.stop();
+  }, []);
+  const k = size / 150;
+  const W = 340 * k;
+  const H = 300 * k;
+  const rot = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  return (
+    <Animated.View style={{ width: W, height: H, transform: [{ scale }] }}>
+      <SvgXml xml={GLOW} width={W} height={H} style={StyleSheet.absoluteFill} />
+      <SvgXml xml={BACK} width={W} height={H} style={StyleSheet.absoluteFill} />
+      <View style={[st.sphere, { left: 95 * k, top: 75 * k, width: size, height: size, borderRadius: size / 2 }]}>
+        <SvgXml xml={SPHERE} width={size} height={size} style={StyleSheet.absoluteFill} />
+        <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ rotate: rot }] }]}>
+          <SvgXml xml={SPARK} width={size} height={size} />
+        </Animated.View>
+      </View>
+      <SvgXml xml={FRONT} width={W} height={H} style={StyleSheet.absoluteFill} />
+    </Animated.View>
+  );
+}
+
+/**
+ * 호흡 원: 들숨에 커지고, 멈춤에는 크기 그대로, 날숨에 작아진다. breaths 번 하면 onDone.
+ * cues가 있으면 숨마다 차례로 바꿔 보여 준다(세 숨마다 되풀이).
+ */
+export function Orb({ pattern, breaths, onBreath, onDone, size = 160, cueIn = '들이쉬세요', cueOut = '내쉬세요', cues, center, cueSize = 24, startAt = 0 }: {
   pattern: Pattern; breaths?: number; onBreath?: (n: number) => void; onDone?: () => void; size?: number;
-  cueIn?: string; cueOut?: string; center?: string;
+  cueIn?: string; cueOut?: string; cues?: [string, string][]; center?: string; cueSize?: number; startAt?: number;
 }) {
-  const scale = useRef(new Animated.Value(0.5)).current;
-  const [phase, setPhase] = useState<'in' | 'top' | 'out' | 'bottom'>('in');
-  const count = useRef(0);
+  const scale = useRef(new Animated.Value(0.6)).current;
+  const [phase, setPhase] = useState<'in' | 'out'>('in');
+  const [n, setN] = useState(startAt);
+  const count = useRef(startAt); // 잠시 멈췄다 이어 할 때 센 숨을 이어 간다
   const alive = useRef(true);
 
   useEffect(() => {
@@ -29,11 +71,12 @@ export function Orb({ pattern, breaths, onBreath, onDone, size = 240, cueIn = '�
         if (!finished || !alive.current) return;
         setPhase('out');
         Animated.sequence([
-          Animated.timing(scale, { toValue: 0.5, duration: pattern.exhale_ms, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+          Animated.timing(scale, { toValue: 0.6, duration: pattern.exhale_ms, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
           Animated.delay(pattern.hold_bottom_ms),
         ]).start(({ finished: f2 }) => {
           if (!f2 || !alive.current) return;
           count.current += 1;
+          setN(count.current);
           onBreath?.(count.current);
           if (breaths && count.current >= breaths) onDone?.();
           else run();
@@ -47,21 +90,21 @@ export function Orb({ pattern, breaths, onBreath, onDone, size = 240, cueIn = '�
     };
   }, [pattern]);
 
+  const pair = cues?.length ? cues[n % cues.length] : [cueIn, cueOut];
+  const k = size / 150;
   return (
-    <View style={{ alignItems: 'center', gap: 18 }}>
-      <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-        <View style={[st.ring, { width: size, height: size, borderRadius: size / 2 }]} />
-        <Animated.View style={[st.orb, { width: size, height: size, borderRadius: size / 2, transform: [{ scale }] }]} />
-        {center ? <Text style={st.center}>{center}</Text> : null}
+    <View style={{ alignItems: 'center', gap: 14 }}>
+      <View style={{ width: 340 * k, height: 300 * k, alignItems: 'center', justifyContent: 'center' }}>
+        <Planet size={size} scale={scale} />
+        {center ? <Text style={[st.center, { fontSize: 64 * k }]}>{center}</Text> : null}
       </View>
-      <Text style={st.cue}>{phase === 'in' ? cueIn : cueOut}</Text>
+      {pair[0] || pair[1] ? <Text style={[st.cue, { fontSize: cueSize, lineHeight: cueSize * 1.35 }]}>{phase === 'in' ? pair[0] : pair[1]}</Text> : null}
     </View>
   );
 }
 
 const st = StyleSheet.create({
-  ring: { position: 'absolute', borderWidth: 1, borderColor: C.line },
-  orb: { position: 'absolute', backgroundColor: '#A48BF0', opacity: 0.9, shadowColor: C.acc, shadowOpacity: 0.35, shadowRadius: 30 },
-  center: { fontFamily: F.title, fontSize: 64, color: '#2A2238', opacity: 0.75 },
-  cue: { fontFamily: F.title, fontSize: 24, fontWeight: '700', color: C.ink },
+  sphere: { position: 'absolute', overflow: 'hidden', shadowColor: '#8C6EEB', shadowOpacity: 0.45, shadowRadius: 30, shadowOffset: { width: 0, height: 0 } },
+  center: { position: 'absolute', fontFamily: F.title, fontWeight: '700', color: '#2A2238', opacity: 0.7 },
+  cue: { fontFamily: F.title, fontWeight: '700', color: C.ink, textAlign: 'center' },
 });

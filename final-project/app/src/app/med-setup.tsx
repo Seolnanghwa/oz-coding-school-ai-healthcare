@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-nati
 
 import { Btn, Chip, ErrorText, H1, Label, Loading, Screen, TopBar } from '../components/ui';
 import { api } from '../lib/api';
-import { MODE_LABEL } from '../lib/labels';
+import { MODE_LABEL, STAGE_LABEL } from '../lib/labels';
 import { C, F } from '../lib/theme';
 
 const MINS = [1, 3, 5, 7, 10, 15];
@@ -70,7 +70,7 @@ export default function MedSetup() {
               return (
                 <Pressable key={p.code} disabled={p.locked} onPress={() => setCode(p.code)} style={[st.cell, p.locked && st.cellLock, on && st.cellOn]}>
                   <Text style={[st.cellT, p.locked && { color: '#A79FBA' }, on && { fontWeight: '700' }]}>{a} · {b}</Text>
-                  <Text style={st.cellS}>{p.locked ? '🔒' : '들숨 · 날숨'}</Text>
+                  <Text style={st.cellS}>{p.locked ? `🔒 ${(STAGE_LABEL[p.unlock_stage] ?? '').split(' ')[0]}단계` : '들숨 · 날숨'}</Text>
                 </Pressable>
               );
             })}

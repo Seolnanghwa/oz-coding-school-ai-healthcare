@@ -23,7 +23,7 @@ export default function Start() {
         </View>
         <Text style={st.h1}>{'깊은 심호흡\n세 번 하겠습니다.'}</Text>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-          <Orb pattern={DEEP} size={200} breaths={3} onBreath={setN} onDone={home} cueIn="들이쉬세요" cueOut="내쉬세요" />
+          <Orb pattern={DEEP} size={150} breaths={3} onBreath={setN} onDone={home} cueIn="들이쉬세요" cueOut="내쉬세요" />
           <Text style={st.small}>심호흡 3번 · 들숨 3초 · 날숨 7초</Text>
         </View>
         <Pressable accessibilityRole="button" onPress={home} style={{ alignItems: 'center', paddingVertical: 14 }}>
