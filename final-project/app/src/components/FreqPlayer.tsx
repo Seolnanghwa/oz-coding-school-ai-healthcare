@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import Svg, { Circle, Line, Path, Polyline } from 'react-native-svg';
 
 import { FADE, LEVEL, type NoiseType, type WaveMode } from '../lib/freq/constants';
 import { bandOf, beatAt, scaleCurve, type CurvePoint } from '../lib/freq/curve';
 import { SoundSession } from '../lib/freq/engine';
-import { BANDS, CARRIERS, FLOWS, LOW_CARRIER, loadFreqPrefs, saveFreqPrefs, type FreqKind } from '../lib/freqPrefs';
+import { BANDS, CARRIER_RANGE, CARRIERS, FLOWS, LOW_CARRIER, loadFreqPrefs, saveFreqPrefs, type FreqKind } from '../lib/freqPrefs';
 import { C, F } from '../lib/theme';
 import { Chip } from './ui';
 
@@ -31,6 +31,16 @@ export function FreqPlayer({ totalSec, paused, kind, hz: singleHzValue, preset, 
   const [init] = useState(loadFreqPrefs);
   const [wave, setWave] = useState<WaveMode>(init.wave);
   const [carrier, setCarrier] = useState(init.carrier);
+  // 기준음 직접 조절: 막대를 움직이는 동안은 숫자만 바뀌고, 손을 멈추면 0.4초 뒤 소리에 반영(끌 때마다 다시 시작하지 않게)
+  const [customOn, setCustomOn] = useState(!CARRIERS.includes(init.carrier));
+  const [draft, setDraft] = useState(init.carrier);
+  useEffect(() => {
+    if (draft === carrier) return;
+    const t = setTimeout(() => setCarrier(draft), 400);
+    return () => clearTimeout(t);
+  }, [draft, carrier]);
+  const pickCarrier = (c: number) => { setCustomOn(false); setDraft(c); setCarrier(c); };
+  const nudge = (d: number) => setDraft((v) => Math.min(CARRIER_RANGE.max, Math.max(CARRIER_RANGE.min, v + d)));
   const [noise, setNoise] = useState<NoiseType>(init.noise);
   const [guide, setGuide] = useState<Guide>(init.guide);
   const [vol, setVol] = useState(init.vol);
@@ -129,9 +139,22 @@ export function FreqPlayer({ totalSec, paused, kind, hz: singleHzValue, preset, 
         <Chip label="아이소크로닉" on={wave === 'isochronic'} onPress={() => setWave('isochronic')} />
       </Group>
       <Group label="기준음">
-        {CARRIERS.map((c) => <Chip key={c} label={`${c}Hz`} on={carrier === c} onPress={() => setCarrier(c)} />)}
+        {CARRIERS.map((c) => <Chip key={c} label={`${c}Hz`} on={!customOn && carrier === c} onPress={() => pickCarrier(c)} />)}
+        <Chip label="직접" on={customOn} onPress={() => setCustomOn(true)} />
       </Group>
-      {carrier < LOW_CARRIER ? <Text style={st.lowNote}>🎧 60·80Hz는 아주 낮은 소리라, 오버이어 헤드폰이나 귀를 막는 커널형 이어폰으로 들어 주세요. 귀에 걸치는 오픈형 이어폰은 소리가 잘 안 들릴 수 있어요.</Text> : null}
+      {customOn ? (
+        <View style={st.custom}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="기준음 1Hz 낮추기" onPress={() => nudge(-1)} style={st.step}><Text style={st.stepT}>−</Text></Pressable>
+            <Text style={st.customV}>{draft}<Text style={st.hzU}> Hz</Text></Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="기준음 1Hz 높이기" onPress={() => nudge(1)} style={st.step}><Text style={st.stepT}>+</Text></Pressable>
+          </View>
+          <Slider value={(draft - CARRIER_RANGE.min) / (CARRIER_RANGE.max - CARRIER_RANGE.min)}
+            onChange={(v) => setDraft(Math.round(CARRIER_RANGE.min + v * (CARRIER_RANGE.max - CARRIER_RANGE.min)))} />
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={st.small}>{CARRIER_RANGE.min}Hz</Text><Text style={st.small}>{CARRIER_RANGE.max}Hz</Text></View>
+        </View>
+      ) : null}
+      {draft < LOW_CARRIER ? <Text style={st.lowNote}>🎧 100Hz보다 낮은 소리는 오버이어 헤드폰이나 귀를 막는 커널형 이어폰으로 들어 주세요. 귀에 걸치는 오픈형 이어폰은 소리가 잘 안 들릴 수 있어요.</Text> : null}
       <Group label="배경 소리">
         <Chip label="핑크 소음" on={noise === 'pink'} onPress={() => setNoise('pink')} />
         <Chip label="브라운 소음" on={noise === 'brown'} onPress={() => setNoise('brown')} />
@@ -244,6 +267,10 @@ const st = StyleSheet.create({
   waveBox: { borderRadius: 14, backgroundColor: C.soft, padding: 10, gap: 4 },
   label: { fontFamily: F.body, fontSize: 13, fontWeight: '600', color: C.ink },
   small: { fontFamily: F.body, fontSize: 12, color: C.muted },
+  custom: { borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, padding: 12, gap: 6, marginTop: -4 },
+  customV: { fontFamily: F.title, fontSize: 28, fontWeight: '700', color: C.ink },
+  step: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  stepT: { fontSize: 22, color: C.strong },
   lowNote: { fontFamily: F.body, fontSize: 12.5, color: C.strong, lineHeight: 18, marginTop: -6 },
   warn: { fontFamily: F.body, fontSize: 13, color: '#B3261E', textAlign: 'center' },
   track: { height: 28, justifyContent: 'center' },

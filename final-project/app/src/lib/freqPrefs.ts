@@ -44,6 +44,8 @@ export function singleHz(band: string, customHz: string): number {
 export const CARRIERS = [60, 80, 100, 136, 160, 180, 200, 240, 320, 432];
 /** 이 값보다 낮은 기준음은 헤드폰이나 커널형 이어폰으로 들어야 잘 들린다 */
 export const LOW_CARRIER = 100;
+/** 기준음 직접 조절 범위(gyeol 원본은 0~400Hz. 20Hz 아래는 사람 귀에 소리로 들리지 않아 20부터) */
+export const CARRIER_RANGE = { min: 20, max: 400 };
 export const SINGLE_MINS = [1, 3, 5, 7, 10, 15, 45];
 
 /** 흐름(원본): 시간을 줄이지 않고 정해진 길이 그대로 재생한다 */
