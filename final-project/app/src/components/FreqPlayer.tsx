@@ -8,6 +8,7 @@ import { SoundSession } from '../lib/freq/engine';
 import { AUDIBLE_MIN, BANDS, CARRIER_RANGE, CARRIERS, FLOWS, LOW_CARRIER, loadFreqPrefs, saveFreqPrefs, type FreqKind } from '../lib/freqPrefs';
 import { C, F } from '../lib/theme';
 import { Chip } from './ui';
+import { say } from '../lib/voice';
 
 const GUIDE_TEXT: Record<string, string> = {
   GAMMA: '감마파입니다. 또렷하게 깨어 몰입합니다.',
@@ -98,6 +99,15 @@ export function FreqPlayer({ totalSec, paused, kind, hz: singleHzValue, preset, 
   const hz = beatAt(points, pos);
   const band = bandOf(hz);
   const nextIdx = Math.max(0, points.findIndex((p) => p.timeSec > pos));
+  // 안내 음성: 시작할 때 한 번(바이노럴이면 이어폰 안내 포함), 파장 구간이 바뀔 때마다 그 구간을 읽는다
+  const spoke = useRef(false);
+  useEffect(() => {
+    if (guide === 'PURE') return;
+    const ids: Record<string, [string, string]> = { GAMMA: ['q02', 'q12'], BETA: ['q03', 'q13'], ALPHA: ['q04', 'q14'], THETA: ['q05', 'q15'], DELTA: ['q06', 'q16'] };
+    const id = ids[band.band]?.[guide === 'FULL' ? 0 : 1];
+    if (!spoke.current) { spoke.current = true; say(wave === 'binaural' ? 'q01' : null, id); } else say(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [band.band, guide]);
   const phaseLabel = labels[nextIdx === 0 && pos > 0 ? labels.length - 1 : nextIdx] ?? '';
 
   return (

@@ -11,6 +11,7 @@ import { useBgm } from '../lib/bgm';
 import { freqSessionSec, loadFreqPrefs, singleHz, type FreqKind } from '../lib/freqPrefs';
 import { AFTER_MOOD, MODE_LABEL } from '../lib/labels';
 import { C, F } from '../lib/theme';
+import { say, setVoiceEnabled } from '../lib/voice';
 
 /** M-04 호흡 · M-05 호흡세기 · M-06 주파수 명상 재생, M-07 명상을 마쳤어요 (UX 캔버스 Med_Breath · Med_Count · Med_Freq · Med_Done) */
 export default function Meditate() {
@@ -60,6 +61,15 @@ export default function Meditate() {
   }, [paused, done, warm]);
   useEffect(() => { if (left === 0) setDone(true); }, [left]);
 
+  // 안내 음성
+  useEffect(() => { setVoiceEnabled(voice); }, [voice]);
+  const firstPause = useRef(true);
+  useEffect(() => {
+    if (firstPause.current) { firstPause.current = false; return; }
+    // 이어 할 때 호흡 명상은 구슬이 바로 안내 문구를 읽으므로 '다시 이어갑니다'는 주파수 명상에서만
+    if (!done) { if (paused) say('c02'); else if (mode === 'FREQUENCY') say('c03'); }
+  }, [paused]);
+  useEffect(() => { if (done) say(mode === 'FREQUENCY' ? 'q07' : 'c04', mode === 'FREQUENCY' ? null : 'c05'); }, [done]);
   const save = async (m: string | null) => {
     if (sid) await api(`/meditation-sessions/${sid}`, { method: 'PATCH', body: { actual_sec: used.current, is_completed: true, breath_count: breaths, counting_rounds: mode === 'COUNTING' ? Math.floor(breaths / 10) : undefined, after_mood: m ?? undefined } }).catch(() => {});
   };
@@ -97,7 +107,7 @@ export default function Meditate() {
         </View>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18 }}>
           <H1 style={{ textAlign: 'center' }}>{'들어가기 전에\n깊은 심호흡 세 번'}</H1>
-          <Orb pattern={DEEP} breaths={3} size={140} cueSize={19} onDone={() => setWarm(false)}
+          <Orb voice={voice} pattern={DEEP} breaths={3} size={140} cueSize={19} onDone={() => setWarm(false)}
             cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다" />
         </View>
       </Screen>
@@ -131,7 +141,7 @@ export default function Meditate() {
         {paused ? (
           <View style={st.paused}><Text style={st.pausedT}>잠시 멈춤</Text></View>
         ) : (
-          <Orb pattern={pat} onBreath={setBreaths} onPhase={setPhase} size={150} startAt={breaths}
+          <Orb voice={voice} pattern={pat} onBreath={setBreaths} onPhase={setPhase} size={150} startAt={breaths}
             cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다"
             cues={mode === 'DEEP_BREATH' ? undefined : MED_CUES} cueFirst={mode === 'DEEP_BREATH' ? undefined : MED_CUE_FIRST}
             cueSize={mode === 'DEEP_BREATH' ? 19 : 26} count={mode === 'COUNTING'} />

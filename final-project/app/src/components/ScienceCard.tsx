@@ -3,13 +3,17 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { pickScience } from '../lib/science';
 import { C, F } from '../lib/theme';
+import { say } from '../lib/voice';
 
 /** 명상을 마친 뒤: '방금 숨이 한 일' 하나를 보여 주고, 모두 보기로 이어 준다 */
 export function ScienceCard({ seed }: { seed: number }) {
   const s = pickScience(seed);
   return (
     <Pressable accessibilityRole="button" onPress={() => router.push(`/science?id=${s.id}`)} style={st.card}>
-      <Text style={st.tag}>방금 숨이 한 일</Text>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={st.tag}>방금 숨이 한 일</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="소리로 듣기" hitSlop={10} onPress={() => say(s.id.toLowerCase())}><Text style={st.more}>▶ 듣기</Text></Pressable>
+      </View>
       <Text style={st.title}>{s.title}</Text>
       <Text style={st.body}>{s.short}</Text>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>

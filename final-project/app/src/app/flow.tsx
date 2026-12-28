@@ -13,6 +13,7 @@ import { getFlag, setFlag } from '../lib/flags';
 import { scanPhoto, takePhoto } from '../lib/photo';
 import * as ImagePicker from 'expo-image-picker';
 import { C, F } from '../lib/theme';
+import { say, setVoiceEnabled } from '../lib/voice';
 
 type Step = 'TAKE_PACK' | 'SHOOT_PACK' | 'SHOOT_ONE' | 'ASK_WANT' | 'DEEP' | 'ASK_EXTEND' | 'MED' | 'MOOD' | 'SMOKE_OK' | 'CHOOSE' |
   'SMOKING' | 'BUTT' | 'HELD' | 'ONE_MORE' | 'WELL';
@@ -87,6 +88,7 @@ export default function Flow() {
       const code = d.mode === 'DEEP_BREATH' ? 'DEEP' : d.pattern_code;
       const pat = p.items.find((x: any) => x.code === code) ?? T33;
       setMed({ mode: d.mode, sec: d.duration_sec || MED_SEC, code: d.pattern_code, pat, bgm: d.bgm_url, sync: d.bgm_breath_sync ?? true });
+      if (typeof d.voice_on === 'boolean') setVoiceOn(d.voice_on);
     }).catch(() => {});
   }, []);
 
@@ -102,6 +104,20 @@ export default function Flow() {
   useEffect(() => { if (step === 'MED' && left === 0) endMed(); }, [left, step]);
   // 흐름 안 명상에도 내 배경음악을 반복 재생한다
   useBgm(med.mode === 'FREQUENCY' ? null : med.bgm, step === 'MED', med.sync ? (medPhase === 'in' ? 0.42 : 0.26) : 0.34);
+  // 안내 음성: 화면마다 그 화면의 안내 문구를 읽는다
+  useEffect(() => { setVoiceEnabled(voiceOn); }, [voiceOn]);
+  useEffect(() => {
+    const min = Math.round(med.sec / 60);
+    const ext = [1, 3, 5, 7, 10, 15].includes(min) && med.sec % 60 === 0 ? `f09_${min}` : null;
+    const V: Partial<Record<Step, (string | null)[]>> = {
+      TAKE_PACK: ['f02'], SHOOT_PACK: ['f03'], SHOOT_ONE: ['f04', 'f04b'], ASK_WANT: ['f07a', 'f07b'],
+      ASK_EXTEND: [ext, 'f09b'], MOOD: ['c04', 'c05'], SMOKE_OK: ['f10'], CHOOSE: ['f11'], SMOKING: ['f12a'],
+      BUTT: ['f13'], HELD: ['f14a', 'f14b'], WELL: ['f15'],
+    };
+    const ids = V[step];
+    if (ids) say(...ids);
+  }, [step]);
+  useEffect(() => { if (step === 'SMOKING' && elapsed === 50) say('f12b'); }, [step, elapsed]);
   // F-10: 3초 뒤 다음 안내(F-11)로
   useEffect(() => {
     if (step !== 'SMOKE_OK') return;
@@ -262,7 +278,7 @@ export default function Flow() {
         <>
           <Text style={st.h2}>심호흡 3번</Text>
           <View style={st.media}>
-            <Orb pattern={DEEP} breaths={3} size={130} cueSize={19} onBreath={setBreaths} cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다"
+            <Orb voice={voiceOn} pattern={DEEP} breaths={3} size={130} cueSize={19} onBreath={setBreaths} cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다"
               onDone={async () => { await call(`/smoking-events/${eid}/craving`, 'PATCH', { wants_to_smoke: wanted.current, deep_breath_done: true }); setStep('ASK_EXTEND'); }} />
           </View>
           <Text style={[st.close, { textAlign: 'center' }]}>들숨 3초 · 날숨 7초</Text>
@@ -290,7 +306,7 @@ export default function Flow() {
       body = (
         <>
           <Text style={st.label}>{MODE_LABEL[med.mode] ?? '호흡 명상'} · {med.pat.label ? `${med.pat.label} · ` : ''}남은 {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</Text>
-          <View style={{ flex: 1, justifyContent: 'center' }}><Orb pattern={med.pat} onBreath={setBreaths} onPhase={setMedPhase} size={140} cues={MED_CUES} cueFirst={MED_CUE_FIRST} cueSize={26} count={med.mode === 'COUNTING'} /></View>
+          <View style={{ flex: 1, justifyContent: 'center' }}><Orb voice={voiceOn} pattern={med.pat} onBreath={setBreaths} onPhase={setMedPhase} size={140} cues={MED_CUES} cueFirst={MED_CUE_FIRST} cueSize={26} count={med.mode === 'COUNTING'} /></View>
           {med.mode === 'COUNTING' ? <Text style={[st.close, { textAlign: 'center' }]}>내쉴 때마다 하나씩</Text> : null}
           <Btn title="마치기" kind="soft" onPress={endMed} />
         </>
@@ -399,7 +415,7 @@ export default function Flow() {
         <>
           <Text style={st.label}>숨 한모금 한 번 더 · 심호흡 3번</Text>
           <View style={{ flex: 1, justifyContent: 'center' }}>
-            <Orb pattern={DEEP} breaths={3} size={140} cueSize={19} cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다"
+            <Orb voice={voiceOn} pattern={DEEP} breaths={3} size={140} cueSize={19} cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다"
               onDone={async () => { if (sid) await call(`/meditation-sessions/${sid}`, 'PATCH', { actual_sec: 30, is_completed: true, breath_count: 3, after_mood: 'CALM' }); setStep('WELL'); }} />
           </View>
         </>

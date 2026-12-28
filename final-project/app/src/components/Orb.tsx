@@ -4,6 +4,7 @@ import { SvgXml } from 'react-native-svg';
 
 import { C, F } from '../lib/theme';
 import { BACK, FRONT, SPARK } from './planetSvg';
+import { sayCount, sayText, stopVoice } from '../lib/voice';
 
 export type Pattern = { inhale_ms: number; hold_top_ms: number; exhale_ms: number; hold_bottom_ms: number; label?: string };
 export const DEEP: Pattern = { inhale_ms: 2500, hold_top_ms: 1000, exhale_ms: 5000, hold_bottom_ms: 1500 };
@@ -51,9 +52,9 @@ export function Planet({ size = 150, scale }: { size?: number; scale: Animated.V
  * 호흡 원: 들숨에 커지고, 멈춤에는 크기 그대로, 날숨에 작아진다. breaths 번 하면 onDone.
  * cues가 있으면 숨마다 차례로 바꿔 보여 준다(세 숨마다 되풀이).
  */
-export function Orb({ pattern, breaths, onBreath, onDone, size = 160, cueIn = '들이쉬세요', cueOut = '내쉬세요', cues, cueFirst, center, count: counting, cueSize = 24, startAt = 0, onPhase }: {
+export function Orb({ pattern, breaths, onBreath, onDone, size = 160, cueIn = '들이쉬세요', cueOut = '내쉬세요', cues, cueFirst, center, count: counting, cueSize = 24, startAt = 0, onPhase, voice = false }: {
   pattern: Pattern; breaths?: number; onBreath?: (n: number) => void; onDone?: () => void; size?: number;
-  cueIn?: string; cueOut?: string; cues?: [string, string][]; cueFirst?: [string, string]; center?: string; count?: boolean; cueSize?: number; startAt?: number; onPhase?: (p: 'in' | 'out') => void;
+  cueIn?: string; cueOut?: string; cues?: [string, string][]; cueFirst?: [string, string]; center?: string; count?: boolean; cueSize?: number; startAt?: number; onPhase?: (p: 'in' | 'out') => void; voice?: boolean;
 }) {
   const scale = useState(() => new Animated.Value(0.6))[0];
   const [phase, setPhase] = useState<'in' | 'out'>('in');
@@ -96,6 +97,17 @@ export function Orb({ pattern, breaths, onBreath, onDone, size = 160, cueIn = '�
   const pair = cueFirst && n === 0 ? cueFirst : cues?.length ? cues[(n - (cueFirst ? 1 : 0)) % cues.length] : [cueIn, cueOut];
   // 호흡세기: 내쉬기 시작할 때 다음 숫자로 올라가고, 들이쉬는 동안은 앞 숫자를 그대로 둔다
   const label = counting ? (phase === 'out' ? countLabel(n + 1) : n > 0 ? countLabel(n) : '') : center;
+  // 안내 음성: 들숨·날숨이 바뀔 때 화면 문구를 읽는다. 호흡세기는 날숨에 숫자를 읽는다
+  const spokenPhase = useRef<string | null>(null);
+  useEffect(() => {
+    if (!voice) return;
+    // 숨 하나가 끝나 숫자만 바뀌는 순간(마지막 숨 뒤 등)에는 같은 말을 다시 읽지 않는다
+    if (spokenPhase.current === phase) return;
+    spokenPhase.current = phase;
+    if (counting && phase === 'out') sayCount(n + 1);
+    else { const t = phase === 'in' ? pair[0] : pair[1]; if (t) sayText(t); }
+  }, [phase, n, voice]);
+  useEffect(() => () => stopVoice(), []);
   const k = size / 150;
   return (
     <View style={{ alignItems: 'center', gap: 14 }}>

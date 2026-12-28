@@ -1,12 +1,14 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Brand } from '../components/Brand';
 import { DEEP, Orb } from '../components/Orb';
 import { ThreeTimes } from '../components/ThreeTimes';
+import { api } from '../lib/api';
 import { C, F } from '../lib/theme';
+import { say, setVoiceEnabled } from '../lib/voice';
 
 /**
  * 로그인한 사람이 앱을 열 때마다 먼저 보는 화면: 깊은 심호흡 세 번 → 끝나면 홈('지금 어떤 상황인가요?')으로.
@@ -14,7 +16,12 @@ import { C, F } from '../lib/theme';
  */
 export default function Start() {
   const [n, setN] = useState(0);
+  const [voice, setVoice] = useState(true);
   const home = () => router.replace('/(tabs)');
+  // 안내 음성: '깊은 심호흡 세 번 하겠습니다' 뒤에 구슬이 들숨·날숨을 읽는다
+  useEffect(() => {
+    api('/me/settings').then((m) => { const on = m?.voice?.on ?? true; setVoice(on); setVoiceEnabled(on); if (on) say('s01'); }).catch(() => say('s01'));
+  }, []);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#F4EFFF' }}>
       <View style={st.wrap}>
@@ -24,7 +31,7 @@ export default function Start() {
         </View>
         <ThreeTimes style={st.h1} size={34} />
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-          <Orb pattern={DEEP} size={150} breaths={3} onBreath={setN} onDone={home} cueIn="들이쉬세요" cueOut="내쉬세요" />
+          <Orb voice={voice} pattern={DEEP} size={150} breaths={3} onBreath={setN} onDone={home} cueIn="들이쉬세요" cueOut="내쉬세요" />
           <Text style={st.small}>심호흡 3번 · 들숨 3초 · 날숨 7초</Text>
         </View>
         <Pressable accessibilityRole="button" onPress={home} style={{ alignItems: 'center', paddingVertical: 14 }}>

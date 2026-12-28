@@ -8,6 +8,7 @@ import { api } from '../../lib/api';
 import { MODE_LABEL, STEP_NO } from '../../lib/labels';
 import { setToken } from '../../lib/session';
 import { C, F } from '../../lib/theme';
+import { say, setVoiceEnabled, setVoiceGender, voiceGender, type Gender } from '../../lib/voice';
 
 const short = (s: string) => s.replace(' 명상', '');
 
@@ -18,6 +19,7 @@ export default function Me() {
   const [ch, setCh] = useState<any>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [gender, setGender] = useState<Gender>(voiceGender());
 
   useFocusEffect(useCallback(() => {
     Promise.all([api('/me'), api('/me/stage'), api('/challenge')]).then(([a, b, c]) => {
@@ -27,6 +29,11 @@ export default function Me() {
 
   const toggleVoice = async () => {
     try { setMe(await api('/me/settings', { method: 'PATCH', body: { voice_on: !me.voice.on } })); } catch (e: any) { setMsg(e.message); }
+  };
+  // 목소리(남 · 여)는 이 기기에 기억한다. 바꾸면 한 문장 들려준다
+  const toggleGender = () => {
+    const g: Gender = gender === 'm' ? 'f' : 'm';
+    setVoiceGender(g); setGender(g); setVoiceEnabled(true); say('s01');
   };
   const logout = async () => { await setToken(null); router.replace('/welcome'); };
   const withdraw = async () => {
@@ -42,6 +49,7 @@ export default function Me() {
     { k: '기본 명상', v: `${short(MODE_LABEL[dm.mode] ?? '호흡 명상')} · ${Math.round(dm.duration_sec / 60)}분`, go: () => router.push('/med-setup') },
     { k: '배경음악', v: me.bgm_title ?? '없음', go: () => router.push('/music') },
     { k: '안내 음성', v: me.voice.on ? '켬' : '끔', go: toggleVoice },
+    { k: '안내 목소리', v: gender === 'm' ? '남성 (낮고 차분한)' : '여성 (부드러운)', go: toggleGender },
     { k: '알림', v: me.notification ? `미리 숨 고르기 ${me.pre_alert_lead_min ?? 10}분 전` : '끔' },
     { k: '사진·영상 저장 공간', v: '본인만 보기', go: () => router.push('/(tabs)/records') },
     { k: '로그인 연결', v: '이메일' },
