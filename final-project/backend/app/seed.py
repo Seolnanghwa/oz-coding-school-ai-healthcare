@@ -247,6 +247,14 @@ def make_user(db, idx: int, stage: str, rng: random.Random, now: datetime, pw_ha
         for hh, mm in [(10, 5), (15, 0)]:
             db.add(PreMeditationAlert(user_id=u.id, time_of_day=time(hh, mm), lead_min=15, meditation_min=3,
                                       computed_from=today - timedelta(days=10), computed_to=today))
+    elif demo_login:
+        # 시연 계정: 금연 도전 7일째(어제까지 7번 체크) · 1·3·7일 도장
+        sk_start = today - timedelta(days=7)
+        db.add(UserStreak(user_id=u.id, started_on=sk_start, current_days=7, best_days=7, restart_count=0,
+                          last_checked_on=today - timedelta(days=1)))
+        mss = {m.day: m.id for m in db.scalars(select(StreakMilestone))}
+        for dd in (1, 3, 7):
+            db.add(UserStamp(user_id=u.id, kind="STREAK", milestone_id=mss.get(dd), stamped_at=kst_dt(sk_start + timedelta(days=dd), 9, 0)))
     db.commit()
     return events, sessions
 
