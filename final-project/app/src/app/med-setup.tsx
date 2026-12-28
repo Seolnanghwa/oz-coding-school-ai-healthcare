@@ -62,7 +62,7 @@ export default function MedSetup() {
       <H1>{MODE_LABEL[mode] ?? '명상'}</H1>
       {mode === 'FREQUENCY' ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <P style={{ color: C.strong, fontWeight: '600', flex: 1 }}>🎧 이어폰·(오버이어)헤드폰을 끼고 들어 주세요</P>
+          <P style={{ color: C.strong, fontWeight: '600', flex: 1 }}>{fp.wave === 'binaural' ? '🎧 바이노럴은 이어폰·(오버이어)헤드폰을 끼고 들어 주세요' : '소리에 귀를 맡기고 머무는 명상입니다'}</P>
           <Pressable accessibilityRole="link" onPress={() => router.push('/freq-guide')} style={st.guideBtn}><Text style={st.guideT}>사용법 ›</Text></Pressable>
         </View>
       ) : null}

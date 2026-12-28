@@ -102,10 +102,10 @@ export function FreqPlayer({ totalSec, paused, kind, hz: singleHzValue, preset, 
 
   return (
     <View style={{ gap: 14 }}>
-      <View style={st.ear} accessibilityRole="alert">
+      {wave === 'binaural' ? <View style={st.ear} accessibilityRole="alert">
         <Text style={st.earIcon}>🎧</Text>
         <Text style={st.earT}>이어폰·(오버이어)헤드폰을 끼고 들어 주세요</Text>
-      </View>
+      </View> : null}
       <View style={st.bands}>
         {BANDS.map((b, i) => (
           <View key={b.code} style={{ flexDirection: 'row', alignItems: 'center' }}>

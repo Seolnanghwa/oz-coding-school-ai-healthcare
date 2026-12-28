@@ -16,7 +16,7 @@ export default function FreqGuide() {
       <P muted>소리에 귀를 맡기고 머무는 명상입니다. 처음이라면 아래 순서대로 해 보세요.</P>
 
       <Step n="1" title="준비">
-        <Line>🎧 이어폰·(오버이어)헤드폰을 끼고 들어 주세요.</Line>
+        <Line>🎧 소리 방식이 바이노럴이면 이어폰·(오버이어)헤드폰을 끼고 들어 주세요.</Line>
         <Line>소리 크기는 작게 시작해서 편한 만큼만 올려 주세요.</Line>
         <Line>편히 앉거나 누운 자세에서 시작합니다. 운전 중이나 걷는 중에는 쓰지 마세요.</Line>
       </Step>
@@ -59,7 +59,7 @@ export default function FreqGuide() {
       </Step>
 
       <Step n="6" title="소리 방식">
-        <Line>바이노럴과 아이소크로닉 두 가지가 있어요. 들어 보고 더 편한 쪽을 고르세요.</Line>
+        <Line>바이노럴과 아이소크로닉 두 가지가 있어요. 들어 보고 더 편한 쪽을 고르세요. 바이노럴은 이어폰·(오버이어)헤드폰으로 들어 주세요.</Line>
       </Step>
 
       <Step n="7" title="배경 소리">

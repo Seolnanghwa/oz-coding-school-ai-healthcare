@@ -97,7 +97,6 @@ export default function Meditate() {
         </View>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18 }}>
           <H1 style={{ textAlign: 'center' }}>{'들어가기 전에\n깊은 심호흡 세 번'}</H1>
-          <Text style={st.small}>🎧 이어폰·(오버이어)헤드폰을 끼고 들어 주세요</Text>
           <Orb pattern={DEEP} breaths={3} size={140} cueSize={19} onDone={() => setWarm(false)}
             cueIn="가슴 깊이 아랫배까지, 크게 들이마십니다" cueOut="가슴 속 찌꺼기까지, 천천히 내쉽니다" />
         </View>
