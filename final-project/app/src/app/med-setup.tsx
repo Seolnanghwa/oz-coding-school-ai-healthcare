@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-nati
 
 import { Btn, Chip, ErrorText, H1, Label, Loading, P, Screen, TopBar } from '../components/ui';
 import { api } from '../lib/api';
-import { BANDS, FLOWS, freqSessionSec, loadFreqPrefs, saveFreqPrefs, SINGLE_MINS, type FreqPrefs } from '../lib/freqPrefs';
+import { FLOWS, freqSessionSec, loadFreqPrefs, saveFreqPrefs, SINGLE_MINS, SINGLE_OPTIONS, singleHz, type FreqPrefs } from '../lib/freqPrefs';
 import { MODE_LABEL, STAGE_LABEL } from '../lib/labels';
 import { C, F } from '../lib/theme';
 
@@ -37,14 +37,15 @@ export default function MedSetup() {
   }, []));
 
   const freq = mode === 'FREQUENCY';
+  const hzOk = fp.band !== 'CUSTOM' || (Number(fp.customHz) >= 1 && Number(fp.customHz) <= 40);
   const sec = mode === 'DEEP_BREATH' ? 30 : freq ? freqSessionSec(fp) : (min === 'custom' ? Math.max(1, Number(custom) || 0) : min) * 60;
   const start = async () => {
     try {
       if (asDefault && mode !== 'DEEP_BREATH') await api('/me/settings', { method: 'PATCH', body: { meditation_mode: mode, default_duration_sec: sec, pattern_code: code, voice_on: voice } });
       else await api('/me/settings', { method: 'PATCH', body: { voice_on: voice } });
       if (freq) {
-        saveFreqPrefs({ kind: fp.kind, band: fp.band, min: fp.min, custom: fp.custom, preset: fp.preset });
-        router.replace(`/meditate?mode=FREQUENCY&sec=${sec}&kind=${fp.kind}&band=${fp.band}&preset=${fp.preset}`);
+        saveFreqPrefs({ kind: fp.kind, band: fp.band, customHz: fp.customHz, min: fp.min, custom: fp.custom, preset: fp.preset });
+        router.replace(`/meditate?mode=FREQUENCY&sec=${sec}&kind=${fp.kind}&band=${fp.band}&hz=${singleHz(fp.band, fp.customHz)}&preset=${fp.preset}`);
         return;
       }
       router.replace(`/meditate?mode=${mode}&sec=${sec}&code=${code}`);
@@ -57,7 +58,7 @@ export default function MedSetup() {
     <Screen>
       <TopBar onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/meditation'))} />
       <H1>{MODE_LABEL[mode] ?? '명상'}</H1>
-      {mode === 'FREQUENCY' ? <P style={{ color: C.strong, fontWeight: '600' }}>🎧 주파수 명상은 이어폰을 끼고 들어 주세요. 왼쪽·오른쪽 귀에 서로 다른 소리가 들어가야 효과가 납니다.</P> : null}
+      {mode === 'FREQUENCY' ? <P style={{ color: C.strong, fontWeight: '600' }}>🎧 이어폰을 끼고 들어 주세요</P> : null}
       {freq ? (
         <>
           <Label>방식</Label>
@@ -69,9 +70,11 @@ export default function MedSetup() {
             <>
               <Label>파장</Label>
               <View style={st.chips}>
-                {BANDS.map((b) => <Chip key={b.code} label={`${b.label} ${b.hz}Hz`} on={fp.band === b.code} onPress={() => setF({ band: b.code })} />)}
+                {SINGLE_OPTIONS.map((b) => <Chip key={b.code} label={`${b.label} ${b.hz}Hz`} on={fp.band === b.code} onPress={() => setF({ band: b.code })} />)}
+                <Chip label="직접" on={fp.band === 'CUSTOM'} onPress={() => setF({ band: 'CUSTOM' })} />
               </View>
-              <Text style={st.small}>{BANDS.find((b) => b.code === fp.band)?.phase} · 처음부터 끝까지 같은 파장으로 들려요</Text>
+              {fp.band === 'CUSTOM' ? <TextInput style={st.input} placeholder="1~40Hz (예: 4.5)" keyboardType="decimal-pad" value={fp.customHz} onChangeText={(t) => setF({ customHz: t })} placeholderTextColor="#A79FBA" /> : null}
+              <Text style={st.small}>{fp.band === 'CUSTOM' ? (hzOk ? `${singleHz('CUSTOM', fp.customHz)}Hz · ` : '1~40 사이 숫자를 넣어 주세요 · ') : `${SINGLE_OPTIONS.find((b) => b.code === fp.band)?.phase} · `}처음부터 끝까지 같은 파장으로 들려요</Text>
               <Label>시간</Label>
               <View style={st.chips}>
                 {SINGLE_MINS.map((m) => <Chip key={m} label={`${m}분`} on={fp.min === m} onPress={() => setF({ min: m })} />)}
@@ -145,7 +148,7 @@ export default function MedSetup() {
       ) : null}
       <ErrorText msg={err} />
       <View style={{ flex: 1, minHeight: 10 }} />
-      <Btn title="시작" disabled={freq ? fp.kind === 'single' && fp.min === 'custom' && !Number(fp.custom) : mode !== 'DEEP_BREATH' && min === 'custom' && !Number(custom)} onPress={start} />
+      <Btn title="시작" disabled={freq ? fp.kind === 'single' && ((fp.min === 'custom' && !Number(fp.custom)) || !hzOk) : mode !== 'DEEP_BREATH' && min === 'custom' && !Number(custom)} onPress={start} />
     </Screen>
   );
 }

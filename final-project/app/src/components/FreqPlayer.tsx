@@ -24,8 +24,8 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).p
  * 바이노럴(왼쪽 기준음 - 뇌파/2, 오른쪽 + 뇌파/2) · 아이소크로닉(기준음 크기를 뇌파 속도로 0~1 출렁임),
  * 곡선을 따라 점 사이를 직선으로 옮겨 가고, 핑크·브라운 소음을 이음매 없이 반복한다.
  */
-export function FreqPlayer({ totalSec, paused, kind, band: bandCode, preset, onComplete, onUnavailable }: {
-  totalSec: number; paused: boolean; kind: FreqKind; band: string; preset: string; onComplete: () => void; onUnavailable?: () => void;
+export function FreqPlayer({ totalSec, paused, kind, hz: singleHzValue, preset, onComplete, onUnavailable }: {
+  totalSec: number; paused: boolean; kind: FreqKind; hz: number; preset: string; onComplete: () => void; onUnavailable?: () => void;
 }) {
   // 지난번에 고른 소리 설정을 그대로 불러온다(바꾸면 바로 저장)
   const [init] = useState(loadFreqPrefs);
@@ -45,7 +45,8 @@ export function FreqPlayer({ totalSec, paused, kind, band: bandCode, preset, onC
 
   // 한 가지 파장: 처음부터 끝까지 같은 뇌파 / 흐름(원본): 정해진 곡선을 시간 그대로
   const flow = FLOWS.find((f) => f.code === preset) ?? FLOWS[0];
-  const single = BANDS.find((b) => b.code === bandCode) ?? BANDS[2];
+  const sb = bandOf(singleHzValue);
+  const single = { hz: singleHzValue, label: sb.label.replace('파', ''), phase: BANDS.find((b) => b.code === sb.band)?.phase ?? '' };
   const points: CurvePoint[] = useMemo(() => (kind === 'single'
     ? [{ timeSec: 0, beatHz: single.hz }, { timeSec: totalSec, beatHz: single.hz }]
     : scaleCurve(flow.points.map((p) => ({ timeSec: p.t, beatHz: p.hz })), totalSec)
@@ -93,10 +94,7 @@ export function FreqPlayer({ totalSec, paused, kind, band: bandCode, preset, onC
     <View style={{ gap: 14 }}>
       <View style={st.ear} accessibilityRole="alert">
         <Text style={st.earIcon}>🎧</Text>
-        <View style={{ flex: 1 }}>
-          <Text style={st.earT}>이어폰을 끼고 들어 주세요</Text>
-          <Text style={st.earS}>{wave === 'binaural' ? '바이노럴은 왼쪽·오른쪽 귀에 서로 다른 소리가 들어가야 효과가 납니다.' : '이어폰으로 들어야 소리의 출렁임을 또렷하게 느낄 수 있어요.'}</Text>
-        </View>
+        <Text style={st.earT}>이어폰을 끼고 들어 주세요</Text>
       </View>
       <View style={st.bands}>
         {BANDS.map((b, i) => (
@@ -116,7 +114,7 @@ export function FreqPlayer({ totalSec, paused, kind, band: bandCode, preset, onC
         {guide === 'FULL' ? <Text style={st.guide}>{GUIDE_TEXT[band.band]}</Text> : guide === 'LIGHT' ? <Text style={st.guide}>{band.label}</Text> : null}
       </View>
 
-      <Text style={[st.small, { textAlign: 'center' }]}>{kind === 'single' ? `한 가지 파장 · ${single.label} ${single.hz}Hz` : `${flow.title} · ${flow.desc}`}</Text>
+      <Text style={[st.small, { textAlign: 'center' }]}>{kind === 'single' ? `한 가지 파장 · ${single.hz}Hz ${sb.label}` : `${flow.title} · ${flow.desc}`}</Text>
       <CurveGraph points={points} pos={pos} total={totalSec} />
 
       <View style={st.waveBox}>
@@ -147,7 +145,7 @@ export function FreqPlayer({ totalSec, paused, kind, band: bandCode, preset, onC
         <Text style={st.label}>소리 크기</Text>
         <Slider value={vol} onChange={setVol} />
       </View>
-      <Text style={[st.small, { textAlign: 'center' }]}>이어폰을 끼고 소리를 작게 시작해 주세요 · 운전 중에는 쓰지 마세요</Text>
+      <Text style={[st.small, { textAlign: 'center' }]}>운전 중에는 쓰지 마세요</Text>
     </View>
   );
 }
@@ -228,7 +226,6 @@ const st = StyleSheet.create({
   ear: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, backgroundColor: C.soft, borderWidth: 1.5, borderColor: C.acc, padding: 12 },
   earIcon: { fontSize: 26 },
   earT: { fontFamily: F.title, fontSize: 16, fontWeight: '700', color: C.ink },
-  earS: { fontFamily: F.body, fontSize: 12.5, color: C.muted, lineHeight: 18 },
   bands: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 2 },
   band: { paddingHorizontal: 8, paddingVertical: 5, borderRadius: 10, alignItems: 'center' },
   bandOn: { backgroundColor: C.soft, borderWidth: 1.5, borderColor: C.ink },

@@ -7,7 +7,8 @@ import type { NoiseType, WaveMode } from './freq/constants';
 export type FreqKind = 'single' | 'flow';
 export type FreqPrefs = {
   kind: FreqKind;
-  band: string; // GAMMA · BETA · ALPHA · THETA · DELTA
+  band: string; // GAMMA · BETA · ALPHA · THETA · HZ4 · DELTA · CUSTOM
+  customHz: string; // 직접 고른 파장(1~40Hz)
   min: number | 'custom';
   custom: string;
   preset: string; // FLOW 프리셋 코드
@@ -25,6 +26,21 @@ export const BANDS = [
   { code: 'THETA', label: '세타', hz: 6, phase: '생각 가라앉히기' },
   { code: 'DELTA', label: '델타', hz: 3, phase: '깊이 쉬기' },
 ];
+/** 한 가지 파장에서 고를 수 있는 값: 다섯 대역 + 4Hz(세타·델타 경계, 헤미싱크 Focus 10) + 직접 입력 */
+export const SINGLE_OPTIONS = [
+  BANDS[0], BANDS[1], BANDS[2], BANDS[3],
+  { code: 'HZ4', label: '세타·델타', hz: 4, phase: '깊은 이완' },
+  BANDS[4],
+];
+export const HZ_RANGE = { min: 1, max: 40 };
+/** 고른 파장의 Hz. 직접 입력은 1~40 사이로 맞춘다 */
+export function singleHz(band: string, customHz: string): number {
+  if (band === 'CUSTOM') {
+    const v = Number(customHz);
+    return Number.isFinite(v) && v > 0 ? Math.min(HZ_RANGE.max, Math.max(HZ_RANGE.min, Math.round(v * 10) / 10)) : 10;
+  }
+  return (SINGLE_OPTIONS.find((o) => o.code === band) ?? BANDS[2]).hz;
+}
 export const CARRIERS = [100, 136, 160, 180, 200, 240, 320, 432];
 export const SINGLE_MINS = [1, 3, 5, 7, 10, 15, 45];
 
@@ -44,7 +60,7 @@ export const FLOWS: { code: string; title: string; desc: string; sec: number; po
 
 const KEY = 'freq_prefs';
 const DEFAULTS: FreqPrefs = {
-  kind: 'flow', band: 'ALPHA', min: 10, custom: '', preset: 'SUM',
+  kind: 'flow', band: 'ALPHA', customHz: '', min: 10, custom: '', preset: 'SUM',
   carrier: 160, wave: 'binaural', noise: 'pink', guide: 'FULL', vol: 0.8,
 };
 
