@@ -1,0 +1,47 @@
+# EC2 배포용 (가이드 6장). 사용: docker compose --env-file .prod.env -f docker-compose.prod.yml up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+      TZ: Asia/Seoul
+    command: ["postgres", "-c", "client_encoding=UTF8"]   # 한글 저장
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      retries: 10
+
+  fastapi:
+    build: ../backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      JWT_SECRET: ${JWT_SECRET}
+      ADMIN_KEY: ${ADMIN_KEY}
+      SEED_ON_START: ${SEED_ON_START:-1}
+      DEMO_PASSWORD: ${DEMO_PASSWORD}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLOVA_OCR_URL: ${CLOVA_OCR_URL:-}
+      CLOVA_OCR_SECRET: ${CLOVA_OCR_SECRET:-}
+    expose:
+      - "8000"
+
+  nginx:
+    build: ../app
+    restart: unless-stopped
+    depends_on:
+      - fastapi
+    ports:
+      - "80:80"
+
+volumes:
+  pgdata:
