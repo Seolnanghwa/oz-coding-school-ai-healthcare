@@ -53,7 +53,10 @@ def stage_back(body: StageIn, u: User = Depends(current_user), db: Session = Dep
     st = db.scalar(select(UserSettings).where(UserSettings.user_id == u.id))
     if body.stage not in STAGE_ORDER or STAGE_ORDER.index(body.stage) >= STAGE_ORDER.index(st.current_stage):
         raise HTTPException(400, detail={"code": "VALIDATION_ERROR", "message": "지금보다 앞 단계만 고를 수 있어요"})
-    st.current_stage, st.period_started_at = body.stage, now_utc()
+    # 예전에 머물렀던 단계로 돌아가면 그 단계를 처음 시작한 때부터의 기록을 다시 센다(이미 채운 조건이 사라지지 않게)
+    started = db.scalar(select(UserStageHistory.changed_at).where(UserStageHistory.user_id == u.id, UserStageHistory.stage == body.stage)
+                        .order_by(UserStageHistory.changed_at.asc()).limit(1))
+    st.current_stage, st.period_started_at = body.stage, started or now_utc()
     db.add(UserStageHistory(user_id=u.id, stage=body.stage, step=next(n for n, s, _ in STEPS if s == body.stage), is_auto=False))
     db.commit()
     return ok({"stage": body.stage})

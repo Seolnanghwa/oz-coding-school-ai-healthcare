@@ -23,6 +23,15 @@ export default function StageMap() {
   const load = useCallback(() => { api('/me/stage').then(setS).catch((e) => setErr(e.message)); }, []);
   useFocusEffect(load);
 
+  // 이전 단계로 돌아가기: 한 번 누르면 확인 문구, 한 번 더 누르면 돌아간다
+  const ORDER = ['RECORD', 'DELAY', 'MEDITATE', 'QUIT'];
+  const NAME: Record<string, string> = { RECORD: 'Ⅰ 기록', DELAY: 'Ⅱ 지연', MEDITATE: 'Ⅲ 명상 대체' };
+  const [askBack, setAskBack] = useState(false);
+  const back = async () => {
+    const prev = ORDER[ORDER.indexOf(s.stage) - 1];
+    if (!askBack) { setAskBack(true); return; }
+    try { await api('/me/stage/back', { method: 'POST', body: { stage: prev } }); setAskBack(false); load(); } catch (e: any) { setErr(e.message); }
+  };
   const ack = async () => {
     try { setUp(await api('/me/stage/ack', { method: 'POST' })); load(); } catch (e: any) { setErr(e.message); }
   };
@@ -87,6 +96,13 @@ export default function StageMap() {
       </Card>
       {s.ready_to_move_up ? <Btn title="다음 단계로 올라가기" onPress={ack} /> : null}
       {s.stage === 'QUIT' ? <Btn title="금연 도전 보기" kind="soft" onPress={() => router.push('/challenge')} /> : null}
+      {s.stage !== 'RECORD' ? (
+        <Btn
+          title={askBack ? `한 번 더 누르면 ${NAME[ORDER[ORDER.indexOf(s.stage) - 1]]}(으)로 돌아가요` : '이전 단계로 돌아가기'}
+          kind="soft"
+          onPress={back}
+        />
+      ) : null}
       <ErrorText msg={err} />
       <View style={{ flex: 1 }} />
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
